@@ -1,6 +1,6 @@
 # Architecture
 
-ScopeLens converts collected artifacts into a reproducible local review. Runtime code uses the Python standard library and does not launch assessment tools or make network requests.
+ScopeLens converts collected artifacts into a reproducible local review using the Python standard library. The optional case server listens on IPv4 loopback. It uses the same local import pipeline for saved files and browser previews. Accepted artifacts and revisioned notebook state live in a separate SQLite case directory.
 
 ## Data flow
 

@@ -25,9 +25,11 @@ jobs:
         run: python -m pip install .
       - name: Unit tests
         run: python -m unittest discover -s tests -v
-      - name: Evidence graph tests
-        run: node --test tests/test_graph_model.cjs
+      - name: Evidence graph and case view tests
+        run: node --test tests/test_graph_model.cjs tests/test_case_views.cjs tests/test_case_notebook.cjs
       - name: Installation diagnostics
         run: scopelens doctor
       - name: Analyze synthetic demo with installed package
         run: python -I -m scopelens analyze examples/demo -o ci-report --scope examples/scope.json
+      - name: Start a synthetic case with the installed package
+        run: python tests/smoke_case_cli.py

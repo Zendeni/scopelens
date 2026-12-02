@@ -13,7 +13,7 @@ from . import __version__
 from .comparison import compare_reports, validate_report
 from .evidence import deduplicate, sanitized
 from .inputs import load_input
-from .model import SCHEMA_VERSION, redact
+from .model import Document, SCHEMA_VERSION, redact
 from .parsers import parse_documents
 from .rules import RULES, build_findings
 from .scope import in_scope, normalize_host, validate_scope
@@ -89,8 +89,16 @@ def _summarize(observations: list[dict], findings: list[dict], coverage: list[di
 def analyze(source: Path, name: str = "", scope: dict | None = None,
             baseline: dict | None = None, exclude: Path | None = None) -> dict:
     """Build a complete report from local artifacts without writing any files."""
-    scope = validate_scope(scope)
     documents, coverage, warnings = load_input(source, exclude=exclude)
+    return analyze_documents(source, documents, coverage, warnings, name, scope, baseline)
+
+
+def analyze_documents(source: Path, documents: list[Document], coverage: list[dict],
+                      warnings: list[dict], name: str = "", scope: dict | None = None,
+                      baseline: dict | None = None) -> dict:
+    """Use one parser and scope pass over all artifacts, preserving reusable inputs."""
+    scope = validate_scope(scope)
+    coverage, warnings = [dict(row) for row in coverage], list(warnings)
     observations, parser_warnings = parse_documents(documents)
     warnings.extend(parser_warnings)
     observations = deduplicate(observations)

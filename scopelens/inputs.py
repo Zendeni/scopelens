@@ -41,6 +41,30 @@ def supported(path: str) -> bool:
             and (p.suffix.lower() in SUFFIXES or p.name.lower() == NOTES_FILENAME or p.name == ".target.env"))
 
 
+def decode_artifact(path: str, raw: bytes) -> tuple[Document | None, dict, list[dict]]:
+    """Decode bounded artifact bytes identically for workspace and browser imports."""
+    digest = hashlib.sha256(raw).hexdigest()
+    row = {"path": clean(path), "bytes": len(raw), "sha256": digest, "status": "loaded"}
+    warnings = []
+    if not raw:
+        row["status"] = "empty"
+        return None, row, warnings
+    utf16 = path.lower().endswith(".xml") and raw.startswith((b"\xff\xfe", b"\xfe\xff"))
+    try:
+        text = raw.decode("utf-16" if utf16 else "utf-8-sig")
+    except UnicodeDecodeError:
+        if utf16:
+            row.update(status="error", reason="invalid BOM-tagged UTF-16 XML")
+            return None, row, [{"code": "input_skipped", "path": row["path"], "message": row["reason"]}]
+        text = raw.decode("utf-8", errors="replace")
+        warnings.append({"code": "encoding_replaced", "path": row["path"],
+                         "message": "Non-UTF-8 bytes replaced; interpretation may be incomplete"})
+    if "\x00" in text:
+        row.update(status="skipped", reason="binary or unsupported text encoding")
+        return None, row, [{"code": "input_skipped", "path": row["path"], "message": row["reason"]}]
+    return Document(row["path"], text, digest, len(raw)), row, warnings
+
+
 def load_input(source: Path, limits: Limits | None = None,
                exclude: Path | None = None) -> tuple[list[Document], list[dict], list[dict]]:
     limits = limits or Limits()
@@ -80,31 +104,11 @@ def load_input(source: Path, limits: Limits | None = None,
         if len(raw) > limits.max_file_bytes or consumed > limits.max_total_bytes:
             skip(path, "input changed or exceeded byte limit during read", len(raw))
             return
-        digest = hashlib.sha256(raw).hexdigest()
-        if not raw:
-            coverage.append({"path": clean(path), "status": "empty", "bytes": 0, "sha256": digest})
-            return
-        if path.lower().endswith(".xml") and raw.startswith((b"\xff\xfe", b"\xfe\xff")):
-            try:
-                text = raw.decode("utf-16")
-            except UnicodeDecodeError:
-                skip(path, "invalid BOM-tagged UTF-16 XML", size, "error")
-                return
-        else:
-            if b"\x00" in raw:
-                skip(path, "binary or unsupported text encoding", size)
-                return
-            try:
-                text = raw.decode("utf-8-sig")
-            except UnicodeDecodeError:
-                text = raw.decode("utf-8", errors="replace")
-                warnings.append({"code": "encoding_replaced", "path": clean(path),
-                                 "message": "Non-UTF-8 bytes replaced; interpretation may be incomplete"})
-        if "\x00" in text:
-            skip(path, "binary or unsupported text encoding", size)
-            return
-        documents.append(Document(clean(path), text, digest, len(raw)))
-        coverage.append({"path": clean(path), "status": "loaded", "bytes": len(raw), "sha256": digest})
+        doc, row, diagnostics = decode_artifact(path, raw)
+        coverage.append(row)
+        warnings.extend(diagnostics)
+        if doc is not None:
+            documents.append(doc)
 
     if source.is_file() and source.suffix.lower() == ".zip":
         if source.stat().st_size > 128 * 1024 * 1024:

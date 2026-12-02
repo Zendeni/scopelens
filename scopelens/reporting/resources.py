@@ -5,8 +5,8 @@ from functools import lru_cache
 from importlib.resources import files
 
 
-@lru_cache(maxsize=1)
-def dashboard_assets() -> tuple[str, str]:
+@lru_cache(maxsize=2)
+def dashboard_assets(*, live: bool = False) -> tuple[str, str]:
     """Return the static CSS and JavaScript embedded into an offline report.
 
     ``importlib.resources`` also supports a package installed from a wheel or
@@ -17,5 +17,7 @@ def dashboard_assets() -> tuple[str, str]:
         return "\n".join(assets.joinpath(f"{name}.{extension}").read_text(encoding="utf-8")
                          for name in names)
 
-    return (bundle("css", "report", "map", "graph", "topology", "capture"),
-            bundle("js", "report", "graph-model", "graph-view", "topology", "map", "capture"))
+    live_assets = ("intake",) if live else ()
+    return (bundle("css", "report", "map", "graph", "topology", "capture", "case-notebook", "case-views", *live_assets),
+            bundle("js", "report", "graph-model", "graph-view", *live_assets, "case-notebook",
+                   "host-view", "timeline", "topology", "map", "capture"))

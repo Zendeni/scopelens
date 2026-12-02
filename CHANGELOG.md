@@ -1,5 +1,10 @@
 # Changes
 
+## Unreleased
+
+- Added persistent local cases with notes, questions and resolutions pinned to graph items, saved views, and preview-before-accept evidence imports.
+- Added a visual host interior and a graph timeline using source timestamps from Windows events, field notes, Nmap XML host completion, and timestamped httpx JSONL.
+
 ## 0.3.0
 
 - Added `service.AnalysisRequest`, `AnalysisResult`, and `run_analysis` for Python callers. CLI analysis and workspace review share this silent service and the same threshold handling.

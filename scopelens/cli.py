@@ -5,6 +5,7 @@ import argparse
 import json
 from pathlib import Path
 import platform
+import sqlite3
 import sys
 
 from . import __version__
@@ -18,6 +19,12 @@ def parser() -> argparse.ArgumentParser:
     cli = argparse.ArgumentParser(prog="scopelens", description="Turn existing assessment artifacts into evidence-backed reports. Offline; never executes scanners or collected scripts.")
     cli.add_argument("--version", action="version", version=f"ScopeLens {__version__}")
     commands = cli.add_subparsers(dest="command", required=True)
+    case = commands.add_parser("case", help="Open a persistent evidence case on this computer")
+    case.add_argument("path", type=Path, help="Local evidence workspace, ZIP, or supported artifact")
+    case.add_argument("--case-dir", type=Path, help="Case storage outside the evidence workspace")
+    case.add_argument("--port", type=int, default=0, help="Loopback port (default: choose an available port)")
+    case.add_argument("--scope", type=Path, help="Scope JSON (defaults to PATH/scope.json when present)")
+    case.add_argument("--name", default="", help="Case display name")
     analysis = commands.add_parser("analyze", help="Analyze a directory, ZIP, or supported artifact")
     analysis.add_argument("input", type=Path)
     analysis.add_argument("-o", "--output", type=Path, default=Path("scopelens-report"), help="New output directory (never overwrites)")
@@ -57,6 +64,9 @@ def parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
+        if args.command == "case":
+            from .case_server import serve_case
+            return serve_case(args.path, args.case_dir, args.scope, args.name, args.port)
         if args.command in {"prepare", "review", "inspect"}:
             from . import workspace
             if args.command == "prepare":
@@ -81,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
                 workspace.print_inspection(result)
             return 2 if result["scope"]["status"] == "invalid" else 0
         if args.command == "doctor":
-            print(f"ScopeLens {__version__}\nPython {platform.python_version()} | {platform.system()}\nRuntime dependencies: standard library only\nNetwork access: none\nExecution of imported scripts: none\nInputs: directory, ZIP, Nmap XML/text, httpx, ffuf, HTTP headers, package inventories, scopelens-notes.csv, Windows Security XML (4624, 4697, 6416)\nOutputs: JSON, Markdown, standalone HTML")
+            print(f"ScopeLens {__version__}\nPython {platform.python_version()} | {platform.system()}\nRuntime dependencies: standard library only\nCase interface: local loopback only\nOutbound connections: none\nExecution of imported scripts: none\nInputs: directory, ZIP, Nmap XML/text, httpx, ffuf, HTTP headers, package inventories, scopelens-notes.csv, Windows Security XML (4624, 4697, 6416)\nOutputs: JSON, Markdown, standalone HTML, persistent local case")
             return 0
         if args.command == "rules":
             print(json.dumps(RULES, indent=2))
@@ -114,7 +124,7 @@ def main(argv: list[str] | None = None) -> int:
                                              fail_on=args.fail_on, format=args.format))
         print(format_analysis_summary(result))
         return result.exit_code
-    except (OSError, ValueError, RecursionError) as exc:
+    except (OSError, ValueError, RecursionError, sqlite3.Error) as exc:
         print(f"scopelens: {redact(exc)}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:

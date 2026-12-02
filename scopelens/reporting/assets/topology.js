@@ -1,5 +1,9 @@
 // The canvas renders a bounded view. Search and the inspector use the complete graph.
-function createTopologyExplorer(panel, graph, {renderFact, openHost}) {
+function createTopologyExplorer(panel, observations, {renderFact, openHost, changedRecords}) {
+  const fullGraph = buildEvidenceGraph(observations);
+  const fullNodes = new Map(fullGraph.nodes.map(n => [n.id, n]));
+  const fullEdges = new Map(fullGraph.edges.map(e => [e.id, e]));
+  let graph = fullGraph;
   const kinds = new Map([
     ["network", "Network"], ["host", "Host"], ["user", "Account"], ["device", "Device"],
     ["os", "OS"], ["service", "Service"], ["application", "Application"],
@@ -12,21 +16,29 @@ function createTopologyExplorer(panel, graph, {renderFact, openHost}) {
     ["software", ["Software & services", ["host", "application", "web", "service", "os", "configuration"]]],
     ["all", ["All evidence", [...kinds.keys()]]],
   ]);
-  const byId = new Map(graph.nodes.map(node => [node.id, node]));
-  const edgeById = new Map(graph.edges.map(edge => [edge.id, edge]));
-  const adjacent = new Map(graph.nodes.map(node => [node.id, []]));
-  for (const edge of graph.edges) {
-    adjacent.get(edge.from).push(edge);
-    adjacent.get(edge.to).push(edge);
-  }
+  let byId, edgeById, adjacent, sorted;
   const other = (edge, id) => byId.get(edge.from === id ? edge.to : edge.from);
   const sortLabels = new Intl.Collator(undefined, {numeric: true});
-  const sorted = [...graph.nodes].sort((a, b) => sortLabels.compare(a.label, b.label));
+  function indexGraph() {
+    byId = new Map(graph.nodes.map(node => [node.id, node]));
+    edgeById = new Map(graph.edges.map(edge => [edge.id, edge]));
+    sorted = [...graph.nodes].sort((a, b) => sortLabels.compare(a.label, b.label));
+    adjacent = new Map(graph.nodes.map(node => [node.id, []]));
+    for (const edge of graph.edges) {
+      adjacent.get(edge.from).push(edge);
+      adjacent.get(edge.to).push(edge);
+    }
+  }
+  indexGraph();
+  const recent = new Set([...graph.nodes, ...graph.edges].filter(item =>
+    item.records.some(record => changedRecords.has(record.id))).map(item => item.id));
   const maxNodes = 36;
   let visible = new Set();
   let selection = null;
   let focusId = null;
   let requiredPeer = null;
+  let pins = new Set(), notebook, timeline, hostInterior = null, restoring = false;
+  const viewChanged = () => { if (!restoring) notebook?.viewChanged(); };
 
   function make(tag, className, text) {
     const el = document.createElement(tag);
@@ -47,8 +59,17 @@ function createTopologyExplorer(panel, graph, {renderFact, openHost}) {
     el.setAttribute("aria-hidden", "true");
     return el;
   }
+  const casePanel = make("div", "tg-case-panel");
+  const intakePanel = make("div", "tg-intake-panel");
+  function mountIntake() {
+    if (typeof createEvidenceIntake === "function") {
+      createEvidenceIntake(intakePanel, observations, {flush: () => notebook.flush()});
+    }
+  }
   if (!graph.nodes.length) {
-    panel.append(make("p", "tg-empty", "The map needs a host observation. Add a field note or import a supported artifact."));
+    panel.append(make("p", "tg-empty", "The map needs a host observation. Add a field note or import a supported artifact."), intakePanel, casePanel);
+    notebook = createCaseNotebook(casePanel, {getView: () => ({}), restoreView() {}, navigate() {}, labelFor: () => null, onPinsChanged() {}});
+    mountIntake();
     return;
   }
 
@@ -69,6 +90,10 @@ function createTopologyExplorer(panel, graph, {renderFact, openHost}) {
   const layer = make("select");
   layer.id = "topology-layer";
   for (const [value, [label]] of layers) layer.add(new Option(label, value));
+  if (recent.size) {
+    layer.add(new Option("Latest import", "import"));
+    if (location.hash === "#latest-import") layer.value = "import";
+  }
   const focusOption = new Option("Selected neighborhood", "focus");
   focusOption.hidden = true;
   layer.add(focusOption);
@@ -92,13 +117,19 @@ function createTopologyExplorer(panel, graph, {renderFact, openHost}) {
   legend.setAttribute("aria-label", "Visible node types");
   const count = make("span", "tg-count");
   footer.append(legend, count);
-  panel.append(toolbar, workbench, footer);
+  const hostPanel = make("div", "tg-host-panel");
+  hostPanel.hidden = true;
+  const timePanel = make("div", "tg-time-panel");
+  panel.append(toolbar, workbench, hostPanel, footer, timePanel, casePanel, intakePanel);
   const diagram = createEvidenceDiagram(viewport, {
     onSelect: showSelection,
+    onHostOpen: showHost,
+    onCameraChange: viewChanged,
     onZoom: percent => { zoomLevel.textContent = Math.round(percent) + "%"; },
   });
-  zoomBar.append(button("−", "", () => diagram.zoom(1 / 1.25), "Zoom out"), zoomLevel,
-    button("+", "", () => diagram.zoom(1.25), "Zoom in"), button("Fit", "tg-fit", () => diagram.fit(), "Fit graph"));
+  function zoom(action) { action(); viewChanged(); }
+  zoomBar.append(button("−", "", () => zoom(() => diagram.zoom(1 / 1.25)), "Zoom out"), zoomLevel,
+    button("+", "", () => zoom(() => diagram.zoom(1.25)), "Zoom in"), button("Fit", "tg-fit", () => zoom(diagram.fit), "Fit graph"));
 
   function neighbors(id) {
     return adjacent.get(id).map(edge => other(edge, id));
@@ -106,6 +137,13 @@ function createTopologyExplorer(panel, graph, {renderFact, openHost}) {
   function viewNodes() {
     const ids = new Set();
     const add = node => { if (node && ids.size < maxNodes) ids.add(node.id); };
+    if (layer.value === "import") {
+      for (const edge of graph.edges) {
+        if (recent.has(edge.id)) { add(byId.get(edge.from)); add(byId.get(edge.to)); }
+      }
+      for (const node of graph.nodes) if (recent.has(node.id)) add(node);
+      return ids;
+    }
     if (layer.value === "focus" && focusId) {
       add(byId.get(focusId));
       add(byId.get(requiredPeer));
@@ -177,19 +215,28 @@ function createTopologyExplorer(panel, graph, {renderFact, openHost}) {
         legend.append(item);
       }
     }
+    const pinKey = make("span", "tg-key-pin", "Pinned");
+    pinKey.hidden = !pins.size;
+    legend.append(pinKey);
+    if (recent.size) legend.append(make("span", "tg-key-recent", "Latest import"));
     count.textContent = nodes.length + " of " + graph.nodes.length + " nodes · " + edges.length + " links";
     const empty = stage.querySelector(".tg-no-results");
     if (empty) empty.remove();
     if (!nodes.length) stage.append(make("p", "tg-no-results", "No observations in this view."));
     diagram.render(nodes, edges, selection);
+    diagram.mark(pins, recent);
   }
   function closeInspector() {
     selection = null;
     inspector.hidden = true;
     workbench.classList.remove("tg-inspecting");
     diagram.select(null);
+    notebook?.select(null, "");
+    viewChanged();
   }
   function focusOn(id, peer = null) {
+    if (!byId.has(id)) return;
+    hideHost();
     focusId = id;
     requiredPeer = peer;
     focusOption.hidden = false;
@@ -214,11 +261,12 @@ function createTopologyExplorer(panel, graph, {renderFact, openHost}) {
     const more = button("More " + label, "tg-text", next);
     next();
   }
-  function showSelection(id) {
+  function showSelection(id, preferredRecord = null) {
     const node = byId.get(id);
     const edge = edgeById.get(id);
     if (!node && !edge) { closeInspector(); return; }
     selection = id;
+    notebook?.select(id, labelFor(id));
     diagram.select(id);
     inspector.hidden = false;
     workbench.classList.add("tg-inspecting");
@@ -228,11 +276,13 @@ function createTopologyExplorer(panel, graph, {renderFact, openHost}) {
     top.append(make("span", "", node ? kinds.get(node.kind) : "Connection"),
       button("×", "", closeInspector, "Close selection"));
     inspector.append(top, make("h3", "", node ? node.label : edge.relation));
+    inspector.append(button("Pin a note or question", "tg-text", () => notebook.annotate(id, labelFor(id))));
     if (node) {
       const links = adjacent.get(id);
       const actions = make("div", "tg-detail-actions");
       if (focusId !== id || layer.value !== "focus") actions.append(button("Focus connections", "tg-text", () => focusOn(id)));
-      if (node.kind === "host") actions.append(button("Open host notebook", "tg-text", () => openHost(node.label)));
+      if (node.kind === "host") actions.append(button("Inside host", "tg-text", () => showHost(node.id)),
+        button("Open host notebook", "tg-text", () => openHost(node.label)));
       inspector.append(actions);
       if (links.length) {
         inspector.append(make("h4", "", "Connections (" + links.length + ")"));
@@ -258,20 +308,25 @@ function createTopologyExplorer(panel, graph, {renderFact, openHost}) {
       }
       inspector.append(ends);
     }
-    const records = (node || edge).records;
+    const original = (node || edge).records;
+    const records = preferredRecord && original.includes(preferredRecord)
+      ? [preferredRecord, ...original.filter(record => record !== preferredRecord)] : original;
     inspector.append(make("h4", "", "Evidence (" + records.length + ")"));
     const sources = make("div", "tg-records");
     appendPage(sources, records, 4, showSource, "records");
     inspector.append(sources);
     const first = sources.querySelector("details");
     if (first) first.open = true;
+    viewChanged();
   }
   layer.addEventListener("change", () => {
     if (layer.value !== "focus") { focusId = null; requiredPeer = null; focusOption.hidden = true; }
+    hideHost();
     closeInspector();
     search.value = "";
     results.hidden = true;
     draw();
+    viewChanged();
   });
   function searchEntities() {
     const query = search.value.trim().toLowerCase();
@@ -308,5 +363,110 @@ function createTopologyExplorer(panel, graph, {renderFact, openHost}) {
   searchWrap.addEventListener("focusout", event => {
     if (!searchWrap.contains(event.relatedTarget)) results.hidden = true;
   });
+  function labelFor(id) {
+    const node = fullNodes.get(id);
+    if (node) return node.label;
+    const edge = fullEdges.get(id);
+    return edge ? [fullNodes.get(edge.from).label, edge.relation, fullNodes.get(edge.to).label].join(" · ") : null;
+  }
+  function hideHost() {
+    hostInterior = null;
+    hostPanel.hidden = true;
+    workbench.hidden = false;
+    footer.hidden = false;
+  }
+  function showHost(id) {
+    const host = byId.get(id);
+    if (host?.kind !== "host") return;
+    hostInterior = id;
+    selection = id;
+    notebook?.select(id, host.label);
+    workbench.hidden = true;
+    footer.hidden = true;
+    hostPanel.hidden = false;
+    showHostInterior(hostPanel, host, host.records, {onRecord: inspectRecord, onClose() {
+      hideHost();
+      showSelection(id);
+      viewport.focus({preventScroll: true});
+    }});
+    viewChanged();
+  }
+  function inspectRecord(record) {
+    // Prefer the relationship that actually describes this record.
+    const edges = graph.edges.filter(edge => edge.records.includes(record));
+    const edge = edges.find(e => !["reported name", "service observed", "web endpoint"].includes(e.relation)) || edges[0];
+    if (edge) {
+      focusOn(edge.from, edge.to);
+      showSelection(edge.id, record);
+    } else {
+      const host = graph.nodes.find(n => n.kind === "host" && n.records.includes(record));
+      if (host) { focusOn(host.id); showSelection(host.id, record); }
+    }
+    inspector.scrollIntoView({block: "nearest"});
+  }
+  function timeSlice(records) {
+    if (records.length === observations.length) graph = fullGraph;
+    else {
+      // Keep canonical IDs and attribution from the original projection. A time
+      // filter can hide an identifying observation without renaming its subject.
+      const allowed = new Set(records);
+      const evidenced = item => ({...item, records: item.records.filter(r => allowed.has(r))});
+      const edges = fullGraph.edges.map(evidenced).filter(e => e.records.length);
+      const endpoints = new Set(edges.flatMap(e => [e.from, e.to]));
+      const nodes = fullGraph.nodes.map(evidenced).filter(n => n.records.length || endpoints.has(n.id));
+      graph = {nodes, edges};
+    }
+    indexGraph();
+    if (layer.value === "focus" && !byId.has(focusId)) { focusId = null; layer.value = "overview"; }
+    if (selection && !byId.has(selection) && !edgeById.has(selection)) closeInspector();
+    const oldInterior = hostInterior;
+    hideHost();
+    results.hidden = true;
+    draw();
+    if (oldInterior && byId.has(oldInterior)) showHost(oldInterior);
+    else if (selection) showSelection(selection);
+    viewChanged();
+  }
+  function navigate(id) {
+    if (!labelFor(id)) return;
+    if (!byId.has(id) && !edgeById.has(id)) timeline.restore({includeUndated: true, open: true});
+    const edge = edgeById.get(id);
+    if (edge) { focusOn(edge.from, edge.to); showSelection(id); }
+    else focusOn(id);
+    viewport.scrollIntoView({block: "nearest"});
+  }
+  function restoreView(view) {
+    if (!view || typeof view !== "object") return;
+    restoring = true;
+    try {
+      hideHost();
+      closeInspector();
+      timeline.restore(view.timeline);
+      focusId = byId.has(view.focus) ? view.focus : null;
+      requiredPeer = byId.has(view.peer) ? view.peer : null;
+      focusOption.hidden = !focusId;
+      layer.value = layers.has(view.layer) || (view.layer === "focus" && focusId) ||
+        (view.layer === "import" && recent.size) ? view.layer : "overview";
+      draw();
+      if (visible.has(view.selection) || graph.edges.some(e => e.id === view.selection && visible.has(e.from) && visible.has(e.to))) {
+        showSelection(view.selection);
+      }
+      diagram.restoreCamera(view.camera);
+      if (view.host) showHost(view.host);
+    } finally { restoring = false; }
+  }
+  timeline = createEvidenceTimeline(timePanel, observations, {onChange: timeSlice, onRecord: inspectRecord});
+  notebook = createCaseNotebook(casePanel, {
+    labelFor, navigate, restoreView,
+    getView: () => ({layer: layer.value, focus: focusId, peer: requiredPeer, selection, host: hostInterior,
+      camera: diagram.getCamera(), timeline: timeline.getState()}),
+    onPinsChanged(ids) {
+      pins = ids;
+      const key = legend.querySelector(".tg-key-pin");
+      if (key) key.hidden = !pins.size;
+      diagram.mark(pins, recent);
+    },
+  });
+  mountIntake();
   draw();
 }

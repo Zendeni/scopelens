@@ -1,0 +1,12 @@
+.case-intake { padding:14px 16px; margin:12px 0; border:1px dashed #91aaa6; border-radius:8px; background:#f7faf8; }
+.case-intake h3 { margin:0; font-size:16px; }
+.case-intake p { margin:5px 0 9px; font-size:13px; overflow-wrap:anywhere; }
+.case-intake p:empty { display:none; }
+.case-intake input { max-width:100%; }
+.case-intake [role=status] { font-weight:600; }
+.case-intake button { margin:3px 8px 0 0; padding:6px 12px; border:1px solid #9db8b1; border-radius:5px; background:white; }
+.case-intake button:first-child { background:#23584f; color:white; }
+.intake-preview dl { display:flex; flex-wrap:wrap; gap:4px 20px; margin:6px 0; }
+.intake-preview dl div { display:flex; flex-direction:column-reverse; }
+.intake-preview dt { font-size:12px; color:#446169; }
+.intake-preview dd { margin:0; font-size:19px; font-weight:600; }

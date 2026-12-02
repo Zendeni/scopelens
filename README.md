@@ -4,7 +4,34 @@
 
 ScopeLens is an offline analysis tool for existing recon workspaces, ZIP archives, and individual supported artifacts. It imports evidence, organizes assets and services, identifies defensive configuration concerns, and produces reports you can inspect or compare over time. It works with the workspace layout created by [htb-init](https://github.com/Zendeni/htb-init) and also accepts supported artifacts in other directory layouts.
 
-ScopeLens 0.3.0 · Python 3.10+ · Linux, macOS, Windows · No runtime dependencies · No network requests
+ScopeLens 0.3.0 · Python 3.10+ · Linux, macOS, Windows · Python standard library · Local evidence processing
+
+## Open a persistent case on Kali
+
+Start in the folder containing your saved lab evidence. These commands keep the tool in a separate checkout and leave your shell in the evidence folder when you stop the case.
+
+```bash
+LAB="$PWD"
+TOOL="$HOME/scopelens-offshore"
+git clone --single-branch --branch feature/evidence-map https://github.com/Zendeni/scopelens.git "$TOOL" &&
+  (cd "$TOOL" && python3 -m scopelens case "$LAB" --name Offshore)
+```
+
+Open the printed `http://127.0.0.1:…/` address in your Kali browser. A case reads the saved exports at startup and applies the folder's `scope.json` if present. You can also use `--scope /path/to/scope.json`. To start with synthetic data, run `python3 -m scopelens case examples/demo --scope examples/scope.json` from the checkout.
+
+- Double-click a host or select **Inside host** to explore its recorded OS, accounts, services, applications, network memberships, settings and devices. Select an observation to inspect its source.
+- Select a node or connection and choose **Pin a note or question**. Add a citation, track open questions, and record their resolutions in **Case notebook**.
+- Drop one saved export onto the import panel. Preview the observations it adds and those that gain another source. **Accept import** opens the **Latest import** view and highlights affected graph items.
+- Open **Timeline** to filter the map by recorded time. The **Include undated evidence** control keeps observations without a source timestamp available. Nmap XML host completion times apply to the host observation only.
+
+Stop with Ctrl+C. To reopen, return to the same evidence folder and run:
+
+```bash
+LAB="$PWD"
+(cd "$HOME/scopelens-offshore" && python3 -m scopelens case "$LAB" --name Offshore)
+```
+
+Choose **Resume case** to return to the saved selection, zoom and time window. The terminal prints the case directory. On Kali it defaults to a per-workspace directory under `~/.local/state/scopelens/cases/` and respects `XDG_STATE_HOME`. It stores annotations and accepted imports separately from your evidence. Use `--case-dir /path/to/case-state` to choose another location outside the evidence folder. A standalone HTML report also supports notebook files via **Download case** and **Open case file**.
 
 ## Try it
 
@@ -28,7 +55,7 @@ Use a **new output directory for every run**. ScopeLens refuses to overwrite an 
 
 ## Feed your case into the map
 
-Keep one local workspace per lab or investigation. Save the original exports there and run a review when you want a fresh snapshot. A browser opens the generated HTML directly from disk. Python handles the import, so the browser needs no server, account, or network connection.
+Keep one local workspace per lab or investigation. Use `case` for ongoing work and `review` when you want a report snapshot. The case browser connects to Python on loopback. A snapshot opens directly from disk and includes its own scripts and styles.
 
 | What you have | What to put in the workspace | What appears on the map |
 | --- | --- | --- |
@@ -230,7 +257,7 @@ No external test framework is required:
 
 ```console
 python -m unittest discover -s tests -v
-node --test tests/test_graph_model.cjs
+node --test tests/test_graph_model.cjs tests/test_case_views.cjs tests/test_case_notebook.cjs
 python -m scopelens doctor
 python -m scopelens analyze examples/demo -o development-report --scope examples/scope.json
 ```

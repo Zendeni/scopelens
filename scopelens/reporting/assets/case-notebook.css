@@ -1,0 +1,37 @@
+.cn-notebook { margin:12px 0; padding:11px 15px; border:1px solid #cfdedb; border-radius:9px; background:#fff; }
+.cn-notebook .cn-bar, .cn-notebook .cn-row, .cn-notebook .cn-meta, .cn-notebook .cn-confirm {
+  display:flex; flex-wrap:wrap; align-items:center; gap:5px 10px;
+}
+.cn-notebook button, .cn-notebook select {
+  border:1px solid #bfceca; border-radius:5px; background:#f6faf8; color:#204e54;
+  font-family:inherit; font-size:12px; font-weight:600; line-height:1.35; padding:5px 9px;
+}
+.cn-notebook button:hover { background:#e9f4f0; }
+.cn-notebook button:disabled { opacity:.55; cursor:default; }
+.cn-notebook .cn-toggle { border:0; padding-left:0; background:transparent; color:#173e48; font-size:15px; font-weight:650; }
+.cn-notebook .cn-toggle::before { content:"▸"; display:inline-block; margin-right:6px; }
+.cn-notebook .cn-toggle[aria-expanded=true]::before { content:"▾"; }
+.cn-notebook .cn-count, .cn-notebook .cn-muted, .cn-notebook .cn-citation { color:#536b74; font-size:12px; }
+.cn-notebook .cn-bar > :last-child { margin-left:auto; }
+.cn-notebook .cn-status { margin:4px 0 0; font-size:12px; color:#4b686e; overflow-wrap:anywhere; }
+.cn-notebook .cn-body { margin-top:10px; border-top:1px solid #dae3df; padding-top:10px; }
+.cn-notebook .cn-composer, .cn-notebook .cn-confirm {
+  background:#f0f6f3; border:1px solid #cfddd6; border-radius:7px; padding:10px 12px; margin:9px 0;
+}
+.cn-notebook .cn-composer h4 { margin:0 0 7px; font-size:13px; overflow-wrap:anywhere; }
+.cn-notebook .cn-field { display:grid; gap:3px; margin-bottom:8px; color:#294751; font-size:12px; font-weight:600; }
+.cn-notebook .cn-field input, .cn-notebook .cn-field textarea, .cn-notebook .cn-field select {
+  box-sizing:border-box; width:100%; min-width:0; padding:5px 7px; border:1px solid #bececa; border-radius:4px;
+  background:white; color:#173e48; font-family:inherit; font-size:13px;
+}
+.cn-notebook .cn-field textarea { resize:vertical; }
+.cn-notebook .cn-filter { margin-top:10px; font-size:12px; }
+.cn-notebook .cn-card { padding:9px 0; border-top:1px solid #dbe5e1; }
+.cn-notebook .cn-card:first-child { margin-top:7px; }
+.cn-notebook .cn-card p { margin:2px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.cn-notebook .cn-card .cn-meta { color:#526771; font-size:11px; font-weight:650; }
+.cn-notebook .cn-meta button { border:0; background:transparent; text-decoration:underline; padding:2px 0; overflow-wrap:anywhere; }
+.cn-notebook .cn-pin-text { font-size:14px; color:#1e3d48; }
+.cn-notebook .cn-card > button { margin-top:4px; }
+.cn-notebook .cn-confirm { font-size:12px; }
+.cn-notebook [hidden] { display:none !important; }

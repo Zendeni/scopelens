@@ -147,9 +147,17 @@ def _coverage_html(report: dict) -> str:
     return "".join(parts) + '</div></section>'
 
 
-def render_html(report: dict) -> str:
+def render_html(report: dict, *, case_token: str | None = None) -> str:
     """Return a self-contained, accessible offline dashboard."""
-    css, javascript = dashboard_assets()
+    live = case_token is not None
+    css, javascript = dashboard_assets(live=live)
+    case_meta = f'<meta name="scopelens-case-token" content="{_html(case_token)}">' if live else ""
+    case_policy = "connect-src 'self'; " if live else ""
+    case_attrs = ""
+    if live:
+        changed = html.escape(json.dumps(report.get("case_changed_observations", [])), quote=True)
+        case_attrs = (f' data-changed-observations="{changed}"'
+                      f' data-import-revision="{_html(report.get("case_import_revision", 0))}"')
     counts = _counts(report)
     source = report.get("source") or {}
     tool = report.get("tool") or {}
@@ -177,7 +185,8 @@ def render_html(report: dict) -> str:
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; {case_policy}script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
+{case_meta}
 <meta name="referrer" content="no-referrer">
 <title>{_html(report.get("name") or "ScopeLens analysis")} · ScopeLens</title>
 <style>{css}</style>
@@ -185,7 +194,7 @@ def render_html(report: dict) -> str:
 <body>
 <a class="skip" href="#main">Skip to analysis</a>
 <header class="masthead"><a class="brand" href="#main" aria-label="ScopeLens analysis"><span class="brand-mark" aria-hidden="true">◉</span> Scope<span>Lens</span></a>
-<span class="mode"><span aria-hidden="true"></span> Offline evidence report</span>
+<span class="mode"><span aria-hidden="true"></span> {'Local case' if live else 'Offline evidence report'}</span>
 <button type="button" id="print-report" class="button no-js-hide">Print / PDF</button></header>
 <div class="layout">
 <aside class="sidebar"><p class="eyebrow">Analysis workspace</p><nav aria-label="Report sections">
@@ -202,7 +211,7 @@ def render_html(report: dict) -> str:
 <p>Source <strong>{_html(source.get('name', '—'))}</strong> <span aria-hidden="true">/</span>
 Snapshot {_snapshot_time(report.get('generated_at', '—'))}</p>
 </header>
-<section id="evidence-map" class="no-js-hide" aria-label="Evidence map"><div id="lens-map" data-observations="{map_data}"></div></section>
+<section id="evidence-map" class="no-js-hide" aria-label="Evidence map"><div id="lens-map" data-observations="{map_data}"{case_attrs}></div></section>
 {render_capture()}
 <section id="overview" class="hero"><h2>Report overview</h2>
 <dl class="metrics">{metrics}</dl>

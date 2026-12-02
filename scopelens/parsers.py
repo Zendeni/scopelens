@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import PurePosixPath
 import re
 import shlex
@@ -15,7 +16,7 @@ from urllib.parse import urlsplit
 import xml.etree.ElementTree as ET
 from xml.parsers import expat
 
-from .model import Document, clean, observation, redact, safe_url
+from .model import Document, clean, observation, redact, safe_url, valid_observation_time
 from .notes import NOTES_FILENAME, parse_notes
 from .windows_events import is_event_xml, parse_events
 
@@ -149,7 +150,7 @@ def _header_data(raw: object) -> tuple[dict, list]:
 
 def _web(doc: Document, url: str, *, line: int = 1, locator: str = "",
          title: str = "", status: object = None, technologies: object = None,
-         headers: object = None, complete: bool = False) -> dict:
+         headers: object = None, complete: bool = False, observed_at: str = "") -> dict:
     retained, cookies = _header_data(headers)
     tech = technologies if isinstance(technologies, list) else []
     if len(tech) > MAX_WEB_METADATA_ITEMS:
@@ -158,6 +159,8 @@ def _web(doc: Document, url: str, *, line: int = 1, locator: str = "",
             "status": _status(status),
             "technologies": sorted({redact(v) for v in tech if isinstance(v, str) and v.strip()}),
             "headers": retained, "headers_complete": complete, "cookies": cookies}
+    if observed_at:
+        data.update(observed_at=observed_at, time_label="HTTP observation")
     return observation("web", _asset(url), data, doc, line, locator)
 
 
@@ -245,8 +248,18 @@ def _nmap_xml(doc: Document, out: list, warnings: list) -> None:
         if not asset:
             _warning(warnings, doc, "unattributed-nmap-host", f"Skipped Nmap host {hi} without a valid address or hostname.")
             continue
-        out.append(observation("target", asset, {"name": name or ip, "ip": ip, "host": name},
-                               doc, source["addresses"].get(ip, source["line"]), f"/nmaprun/host[{hi}]"))
+        target = {"name": name or ip, "ip": ip, "host": name}
+        line = source["addresses"].get(ip, source["line"])
+        if "endtime" in host.attrib:
+            epoch = host.get("endtime", "")
+            if re.fullmatch(r"[0-9]{1,12}", epoch) and int(epoch) <= 253402300799:
+                # Date the host record only. Per-port rows have no individual capture time.
+                scanned = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=int(epoch))
+                target.update(observed_at=scanned.isoformat().replace("+00:00", "Z"), time_label="Host scan completed")
+                line = source["line"]
+            else:
+                _warning(warnings, doc, "invalid-nmap-time", f"Ignored invalid host endtime at line {source['line']}.")
+        out.append(observation("target", asset, target, doc, line, f"/nmaprun/host[{hi}]"))
         for pi, port in enumerate(host.findall("./ports/port"), 1):
             protocol, number = port.get("protocol", ""), port.get("portid", "")
             if protocol not in {"tcp", "udp"} or not number.isdigit() or not 1 <= int(number) <= 65535:
@@ -328,7 +341,11 @@ def _httpx_row(doc: Document, row: object, out: list, warnings: list, line: int)
     headers = dict(headers) if isinstance(headers, dict) else {}
     if isinstance(row.get("webserver"), str):
         headers.setdefault("server", row["webserver"])
-    out.append(_web(doc, url, line=line, locator="httpx record", title=row.get("title", ""),
+    stamp = row.get("timestamp", "")
+    if "timestamp" in row and not valid_observation_time(stamp):
+        _warning(warnings, doc, "invalid-httpx-time", f"Ignored invalid timestamp at line {line}.")
+        stamp = ""
+    out.append(_web(doc, url, line=line, locator="httpx record", title=row.get("title", ""), observed_at=stamp,
                     status=row.get("status_code", row.get("status")),
                     technologies=row.get("tech", row.get("technologies", [])), headers=headers))
 

@@ -413,8 +413,8 @@
   }
 
   selectHost(state.host);
-  createTopologyExplorer(graphPanel, buildEvidenceGraph(observations), {
-    renderFact,
+  createTopologyExplorer(graphPanel, observations, {
+    renderFact, changedRecords: new Set(JSON.parse(root.dataset.changedObservations || "[]")),
     openHost(name) {
       notebook.open = true;
       resetIndex("hosts");

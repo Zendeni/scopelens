@@ -1,5 +1,40 @@
+function drawEvidenceGlyph(ctx, kind, r) {
+  ctx.save(); ctx.scale(r / 16, r / 16);
+  ctx.lineWidth = 1.55; ctx.lineCap = "round"; ctx.lineJoin = "round";
+  const line = (ax, ay, bx, by) => { ctx.moveTo(ax, ay); ctx.lineTo(bx, by); };
+  const circle = (a, b, radial) => { ctx.moveTo(a + radial, b); ctx.arc(a, b, radial, 0, 2 * Math.PI); };
+  const box = (ax, ay, w, h) => ctx.rect(ax, ay, w, h);
+  ctx.beginPath();
+  switch (kind) {
+    case "host":
+      box(-8, -6.5, 16, 11); line(0, 4.5, 0, 8); line(-4, 8, 4, 8); break;
+    case "network":
+      box(-3, -8, 6, 4.5); line(0, -3.5, 0, .2); line(-6, .2, 6, .2);
+      line(-6, .2, -6, 4); line(6, .2, 6, 4); box(-8.5, 4, 5, 4); box(3.5, 4, 5, 4); break;
+    case "user":
+      circle(0, -3.8, 3.5); ctx.moveTo(-7, 7); ctx.bezierCurveTo(-7, -.5, 7, -.5, 7, 7); line(-7, 7, 7, 7); break;
+    case "device":
+      box(-7.5, -5.3, 15, 11); line(-7, 1.8, 7, 1.8); line(-4.4, 3.6, -2.4, 3.6); break;
+    case "service":
+      box(-7, -7, 14, 5); box(-7, 2, 14, 5); line(-3.9, -4.5, -3, -4.5); line(-3.9, 4.5, -3, 4.5); break;
+    case "application":
+      box(-7, -7, 5.2, 5.2); box(1.8, -7, 5.2, 5.2); box(-7, 1.8, 5.2, 5.2); box(1.8, 1.8, 5.2, 5.2); break;
+    case "os":
+      box(-5, -5, 10, 10); box(-2.1, -2.1, 4.2, 4.2);
+      for (const t of [-2.7, 2.7]) { line(t, -8, t, -5); line(t, 5, t, 8); line(-8, t, -5, t); line(5, t, 8, t); } break;
+    case "web":
+      circle(0, 0, 7.6); ctx.moveTo(2.9, 0); ctx.ellipse(0, 0, 2.9, 7.6, 0, 0, 2 * Math.PI); line(-7.3, 0, 7.3, 0); break;
+    case "configuration":
+      for (const [t, pivot] of [[-5, -2], [0, 3], [5, -1.5]]) {
+        line(-7, t, pivot - 1.7, t); circle(pivot, t, 1.7); line(pivot + 1.7, t, 7, t);
+      } break;
+    default: circle(0, 0, 4);
+  }
+  ctx.stroke(); ctx.restore();
+}
+
 // All geometry and interaction stay inside the generated report.
-function createEvidenceDiagram(mount, {onSelect, onZoom} = {}) {
+function createEvidenceDiagram(mount, {onSelect, onZoom, onHostOpen, onCameraChange} = {}) {
   const kinds = {
     host: "Host", network: "Network", user: "User", device: "Device", service: "Service",
     application: "Application", os: "Operating system", configuration: "Configuration", web: "Web endpoint",
@@ -25,6 +60,7 @@ function createEvidenceDiagram(mount, {onSelect, onZoom} = {}) {
   let selected = null, hovered = null, keyboard = null, gesture = null;
   let width = 1, height = 1, ratio = 1, x = 0, y = 0, scale = 1, fitScale = 1, frame = 0;
   let suppressClick = false, didMoveCamera = false;
+  let pins = new Set(), recent = new Set(), lastTap = null;
   const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
   const colorOf = n => colors.get(n.kind) || "#a7bdcf";
   const hub = n => n.kind === "network" || n.kind === "host";
@@ -138,41 +174,6 @@ function createEvidenceDiagram(mount, {onSelect, onZoom} = {}) {
     pack(parts, -totalW / 2, -totalH / 2, totalW, totalH);
   }
 
-  function icon(kind, r) {
-    ctx.save(); ctx.scale(r / 16, r / 16);
-    ctx.lineWidth = 1.55; ctx.lineCap = "round"; ctx.lineJoin = "round";
-    const line = (ax, ay, bx, by) => { ctx.moveTo(ax, ay); ctx.lineTo(bx, by); };
-    const circle = (a, b, radial) => { ctx.moveTo(a + radial, b); ctx.arc(a, b, radial, 0, 2 * Math.PI); };
-    const box = (ax, ay, w, h) => ctx.rect(ax, ay, w, h);
-    ctx.beginPath();
-    switch (kind) {
-      case "host":
-        box(-8, -6.5, 16, 11); line(0, 4.5, 0, 8); line(-4, 8, 4, 8); break;
-      case "network":
-        box(-3, -8, 6, 4.5); line(0, -3.5, 0, .2); line(-6, .2, 6, .2);
-        line(-6, .2, -6, 4); line(6, .2, 6, 4); box(-8.5, 4, 5, 4); box(3.5, 4, 5, 4); break;
-      case "user":
-        circle(0, -3.8, 3.5); ctx.moveTo(-7, 7); ctx.bezierCurveTo(-7, -.5, 7, -.5, 7, 7); line(-7, 7, 7, 7); break;
-      case "device":
-        box(-7.5, -5.3, 15, 11); line(-7, 1.8, 7, 1.8); line(-4.4, 3.6, -2.4, 3.6); break;
-      case "service":
-        box(-7, -7, 14, 5); box(-7, 2, 14, 5); line(-3.9, -4.5, -3, -4.5); line(-3.9, 4.5, -3, 4.5); break;
-      case "application":
-        box(-7, -7, 5.2, 5.2); box(1.8, -7, 5.2, 5.2); box(-7, 1.8, 5.2, 5.2); box(1.8, 1.8, 5.2, 5.2); break;
-      case "os":
-        box(-5, -5, 10, 10); box(-2.1, -2.1, 4.2, 4.2);
-        for (const t of [-2.7, 2.7]) { line(t, -8, t, -5); line(t, 5, t, 8); line(-8, t, -5, t); line(5, t, 8, t); } break;
-      case "web":
-        circle(0, 0, 7.6); ctx.moveTo(2.9, 0); ctx.ellipse(0, 0, 2.9, 7.6, 0, 0, 2 * Math.PI); line(-7.3, 0, 7.3, 0); break;
-      case "configuration":
-        for (const [t, pivot] of [[-5, -2], [0, 3], [5, -1.5]]) {
-          line(-7, t, pivot - 1.7, t); circle(pivot, t, 1.7); line(pivot + 1.7, t, 7, t);
-        } break;
-      default: circle(0, 0, 4);
-    }
-    ctx.stroke(); ctx.restore();
-  }
-
   function target(id, noun, label) {
     const b = document.createElement("button");
     b.className = "gd-target gd-" + noun; b.type = "button";
@@ -255,6 +256,24 @@ function createEvidenceDiagram(mount, {onSelect, onZoom} = {}) {
     mount.dataset.panX = String(Math.round(x)); mount.dataset.panY = String(Math.round(y));
     schedule();
   }
+  function getCamera() {
+    return {zoom: scale / fitScale, cx: (width / 2 - x) / scale, cy: (height / 2 - y) / scale};
+  }
+  function restoreCamera(camera) {
+    if (!camera || ![camera.zoom, camera.cx, camera.cy].every(Number.isFinite)) return;
+    // The inspector changes the available width before the resize observer fires.
+    measure(); layout(); fit();
+    scale = fitScale * clamp(camera.zoom, .32, 5);
+    x = width / 2 - clamp(camera.cx, -100000, 100000) * scale;
+    y = height / 2 - clamp(camera.cy, -100000, 100000) * scale;
+    didMoveCamera = true;
+    changed();
+  }
+  function pinBadge(px, py) {
+    ctx.fillStyle = "#ffda84";
+    ctx.strokeStyle = "#233042"; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  }
   function zoomAt(factor, px, py) {
     if (!Number.isFinite(factor) || factor <= 0) return;
     const next = clamp(scale * factor, fitScale * .32, fitScale * 5), change = next / scale;
@@ -320,7 +339,9 @@ function createEvidenceDiagram(mount, {onSelect, onZoom} = {}) {
       ctx.strokeStyle = picked ? "#effaf8" : lit ? colorOf(b) + "e0" : stem ? "#7baeb9b0" : "#809db28a";
       if (active && !lit) ctx.strokeStyle = stem ? "#63818d99" : "#60819773";
       ctx.lineWidth = picked ? 2.6 : lit ? 1.9 : stem ? 1.65 : 1.05;
+      if (recent.has(e.id) && !picked) { ctx.strokeStyle = "#65f0c4"; ctx.lineWidth = 2.3; }
       ctx.beginPath(); ctx.moveTo(a.px, a.py); ctx.quadraticCurveTo(controlX, controlY, b.px, b.py); ctx.stroke();
+      if (pins.has(e.id)) pinBadge(e.mx, e.my);
       if (picked) edgeLabel = e;
       positionTarget(e.id, e.mx, e.my, 16, 16);
     }
@@ -342,7 +363,12 @@ function createEvidenceDiagram(mount, {onSelect, onZoom} = {}) {
       ctx.fillStyle = "#132635"; ctx.fill();
       ctx.fillStyle = color + (n.id === active ? "34" : "20"); ctx.fill();
       ctx.strokeStyle = color; ctx.lineWidth = hub(n) || near.has(n.id) ? 1.8 : 1.25; ctx.stroke();
-      ctx.strokeStyle = color; icon(n.kind, r);
+      ctx.strokeStyle = color; drawEvidenceGlyph(ctx, n.kind, r);
+      if (recent.has(n.id)) {
+        ctx.strokeStyle = "#65f0c4"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(0, 0, r + 6, 0, Math.PI * 2); ctx.stroke();
+      }
+      if (pins.has(n.id)) pinBadge(r * .74, -r * .74);
       ctx.restore();
       positionTarget(n.id, px, py, Math.max(22, r * 2 + 5), Math.max(22, r * 2 + 5));
     }
@@ -468,7 +494,19 @@ function createEvidenceDiagram(mount, {onSelect, onZoom} = {}) {
     const p = local(e);
     pointers.delete(e.pointerId);
     if (mount.hasPointerCapture(e.pointerId)) mount.releasePointerCapture(e.pointerId);
-    if (!cancelled && !suppressClick && !pointers.size) choose(nodeAt(p) || edgeAt(p));
+    if (!cancelled && !suppressClick && !pointers.size) {
+      const id = nodeAt(p) || edgeAt(p);
+      const now = performance.now();
+      // Selecting the first host can open the side panel and move the diagram.
+      if (onHostOpen && lastTap && now - lastTap.time < 450 &&
+          (id === lastTap.id || Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < 10)) {
+        onHostOpen(lastTap.id);
+        lastTap = null;
+      } else {
+        lastTap = lookup.get(id)?.kind === "host" ? {...p, id, time: now} : null;
+        choose(id);
+      }
+    } else if (suppressClick) { lastTap = null; onCameraChange?.(); }
     if (pointers.size) { gesture = {...touchGeometry(), moved: true}; return; }
     gesture = null; mount.classList.remove("gd-dragging"); mount.style.cursor = "";
   }
@@ -479,6 +517,7 @@ function createEvidenceDiagram(mount, {onSelect, onZoom} = {}) {
     e.preventDefault();
     const p = local(e), delta = e.deltaY * (e.deltaMode === 1 ? 15 : e.deltaMode === 2 ? height : 1);
     zoomAt(Math.exp(-clamp(delta, -300, 300) * .0022), p.x, p.y);
+    onCameraChange?.();
   }, {passive: false});
   mount.addEventListener("keydown", e => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
@@ -491,15 +530,21 @@ function createEvidenceDiagram(mount, {onSelect, onZoom} = {}) {
       y += e.key === "ArrowUp" ? step : e.key === "ArrowDown" ? -step : 0;
       didMoveCamera = true; changed();
     } else return;
+    onCameraChange?.();
     e.preventDefault();
   });
   new ResizeObserver(() => {
+    if (!mount.clientWidth || !mount.clientHeight) return;
     const oldW = width, oldH = height;
     measure();
     if (oldW === width && oldH === height) return;
     if (!didMoveCamera) { layout(); fit(); }
     else { x += (width - oldW) / 2; y += (height - oldH) / 2; changed(); }
   }).observe(mount);
-  return {render, fit, center, select(id) { selected = id; schedule(); },
-    zoom(factor) { zoomAt(factor, width / 2, height / 2); }};
+  return {
+    render, fit, center, getCamera, restoreCamera,
+    select(id) { selected = id; schedule(); },
+    mark(pinnedIds, recentIds) { pins = pinnedIds; recent = recentIds; schedule(); },
+    zoom(factor) { zoomAt(factor, width / 2, height / 2); },
+  };
 }

@@ -34,6 +34,45 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(services[0]["data"]["version"], "9.18")
         self.assertNotEqual(services[0]["id"], services[1]["id"])
 
+    def test_only_host_scan_completion_dates_the_nmap_target(self):
+        source = """<nmaprun start="60">
+<host {endtime}><address addr="192.0.2.10" addrtype="ipv4"/>
+<ports><port protocol="tcp" portid="443"><state state="open"/></port></ports></host>
+<runstats><finished time="999"/></runstats></nmaprun>"""
+        def capture(endtime):
+            return self.parse("scan.xml", source.format(endtime=endtime))
+        observed, warnings = capture('endtime="1"')
+        self.assertEqual(warnings, [])
+        target, service = observed
+        self.assertEqual(target["data"]["observed_at"], "1970-01-01T00:00:01Z")
+        self.assertEqual(target["data"]["time_label"], "Host scan completed")
+        self.assertEqual(target["evidence"][0]["line"], 2)
+        self.assertNotIn("observed_at", service["data"])
+        for value in ["", 'endtime="bad"', 'endtime="999999999999"', 'endtime="-1"']:
+            with self.subTest(value=value):
+                (other_target, other_service), diagnostics = capture(value)
+                self.assertNotIn("observed_at", other_target["data"])
+                self.assertEqual(service["id"], other_service["id"])
+                self.assertEqual(bool(diagnostics), bool(value))
+
+    def test_httpx_cited_timestamp_survives_with_original_fraction_and_zone(self):
+        stamp = "2024-02-29T04:05:06.123456789-02:30"
+        def capture(fields):
+            row = {"url": "https://portal.example.test", **fields}
+            result, warnings = self.parse("httpx.jsonl", json.dumps(row))
+            return result[0], warnings
+        observed, warnings = capture({"timestamp": stamp})
+        self.assertEqual(warnings, [])
+        self.assertEqual(observed["data"]["observed_at"], stamp)
+        self.assertEqual(observed["data"]["time_label"], "HTTP observation")
+        self.assertEqual(observed["evidence"][0]["line"], 1)
+        for fields in [{}, {"timestamp": None}, {"timestamp": "2023-02-29T00:00Z"},
+                       {"timestamp": "2023-01-02T03:04:05"}, {"timestamp": "2023-01-02T03:04.5Z"}]:
+            with self.subTest(fields=fields):
+                other, diagnostics = capture(fields)
+                self.assertNotIn("observed_at", other["data"])
+                self.assertEqual(bool(diagnostics), bool(fields))
+
     def test_hostile_xml_and_malformed_xml(self):
         for raw in ['<!DOCTYPE nmaprun [<!ENTITY x "boom">]><nmaprun/>',
                     '<!DOCTYPE nmaprun SYSTEM "file:///etc/passwd"><nmaprun/>',

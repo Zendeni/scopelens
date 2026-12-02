@@ -2,12 +2,10 @@
 from __future__ import annotations
 
 import csv
-from datetime import datetime
 from io import StringIO
 import ipaddress
-import re
 
-from .model import Document, observation, redact
+from .model import Document, observation, redact, valid_observation_time
 from .scope import normalize_host
 
 
@@ -15,8 +13,6 @@ NOTES_FILENAME = "scopelens-notes.csv"
 NOTE_CATEGORIES = {"os", "user", "application", "configuration", "device", "network"}
 _REQUIRED = {"host", "kind", "value", "source"}
 _OPTIONAL = {"detail", "observed_at"}
-_TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2}"
-                        r"(?::[0-9]{2}(?:\.[0-9]{1,9})?)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])")
 
 
 def _note(doc: Document, row: dict[str, str], line: int) -> dict:
@@ -53,15 +49,8 @@ def _note(doc: Document, row: dict[str, str], line: int) -> dict:
             raise ValueError("Host address falls outside the cited network.")
         data["value"] = str(network)
     stamp = row.get("observed_at", "")
-    if stamp:
-        try:
-            if not _TIMESTAMP.fullmatch(stamp):
-                raise ValueError
-            # Validate the calendar independently of fractional precision on
-            # Python 3.10, whose fromisoformat accepts only 3 or 6 digits.
-            datetime.fromisoformat(re.sub(r"\.[0-9]+", "", stamp).replace("Z", "+00:00"))
-        except ValueError:
-            raise ValueError("observed_at must be an ISO 8601 date and time with a UTC offset or Z.") from None
+    if stamp and not valid_observation_time(stamp):
+        raise ValueError("observed_at must be an ISO 8601 date and time with a UTC offset or Z.")
     data["observed_at"] = stamp
     return observation("note", host, data, doc, line, "analyst note", confidence="analyst-reported",
                        include_excerpt=False)
