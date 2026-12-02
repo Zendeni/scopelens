@@ -60,9 +60,13 @@ def render_markdown(report: dict) -> str:
                       _md(item.get("detail", "")), "", "**Recommended action**", "",
                       _md(item.get("remediation", "Review the source evidence.")), "", "**Evidence**", ""])
         lines.extend(_evidence_markdown(item.get("evidence", [])))
-    for kind, heading in (("service", "Service inventory"), ("web", "Web inventory"), ("package", "Package inventory")):
+    for kind, heading in (("service", "Service inventory"), ("web", "Web inventory"),
+                          ("package", "Package inventory"), ("note", "Analyst notes"),
+                          ("event", "Windows Security events")):
         lines.extend([f"## {heading}", ""])
         inventory = _items(report, kind)
+        if kind == "note" and inventory:
+            lines.extend(["Each source is the analyst's citation. The file location and hash identify the imported CSV.", ""])
         if not inventory:
             lines.extend(["No observations in this category.", ""])
         for item in inventory:

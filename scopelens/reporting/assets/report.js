@@ -1,6 +1,15 @@
 
 "use strict";
 document.documentElement.classList.add("js");
+function markSection() {
+  const section = window.location.hash || "#evidence-map";
+  document.querySelectorAll(".sidebar nav a").forEach(link => {
+    if (link.hash === section) link.setAttribute("aria-current", "location");
+    else link.removeAttribute("aria-current");
+  });
+}
+window.addEventListener("hashchange", markSection);
+markSection();
 const search = document.getElementById("text-filter");
 const asset = document.getElementById("asset-filter");
 const severity = document.getElementById("severity-filter");

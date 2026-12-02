@@ -1,6 +1,6 @@
 # ScopeLens
 
-**Turn collected assessment artifacts into a clear, traceable review.**
+**Explore a lab or investigation as a map of the evidence you have collected.**
 
 ScopeLens is an offline analysis tool for existing recon workspaces, ZIP archives, and individual supported artifacts. It imports evidence, organizes assets and services, identifies defensive configuration concerns, and produces reports you can inspect or compare over time. It works with the workspace layout created by [htb-init](https://github.com/Zendeni/htb-init) and also accepts supported artifacts in other directory layouts.
 
@@ -16,7 +16,7 @@ scopelens doctor
 scopelens analyze examples/demo -o demo-report --scope examples/scope.json
 ```
 
-Open `demo-report/report.html` in your browser. Filter findings by severity, asset, or text, expand their evidence, or use the browser print view. The output directory also contains `report.json` for integrations and `report.md` for notes or review. The demo uses reserved documentation addresses and synthetic data.
+Open `demo-report/report.html` in your browser. In **Hosts**, try searching for `avery` to see which identifiers carry evidence for that account. Select the match on `files.example.test` to inspect the original Windows event. Choose **Networks**, select the recorded subnet, and open a host to inspect the citation for its membership. Everything in the demo is synthetic. The same run produces `report.json` and `report.md`.
 
 You can run directly from the checkout without installing:
 
@@ -25,6 +25,23 @@ python -m scopelens analyze examples/demo -o another-demo-report
 ```
 
 Use a **new output directory for every run**. ScopeLens refuses to overwrite an existing report directory.
+
+## Feed your case into the map
+
+Keep one local workspace per lab or investigation. Save the original exports there and run a review when you want a fresh snapshot. A browser opens the generated HTML directly from disk. Python handles the import, so the browser needs no server, account, or network connection.
+
+| What you have | What to put in the workspace | What appears on the map |
+| --- | --- | --- |
+| A saved services scan | Nmap XML or normal text output | Host identifiers, ports, protocols, service states and reported software |
+| A web inventory | httpx output or a supported saved HTTP response | Web endpoints, recorded technologies and captured settings |
+| Windows event evidence | A Windows Security log exported as XML | Logon accounts (4624), installed services (4697), recognized external devices (6416), event times and record IDs |
+| Something you found by hand | A `scopelens-notes.csv` file with a host, observation and citation | OS, accounts, applications, configurations, devices and explicit network memberships |
+
+For an existing prepared workspace, run `scopelens review /path/to/workspace` and open the printed HTML path. For a folder of exports, run `scopelens analyze /path/to/evidence -o review-001`. Add `--scope /path/to/scope.json` to apply your include and exclude lists. The Windows importer reads XML exports. For other sources, such as a registry hive, record the relevant value and cite the artifact and key in a field note.
+
+The **Evidence checklist** shows which categories have a source for the selected host. Open a category to inspect the facts or record a missing detail. In **Field notes**, open your existing notes CSV first if you have one. Add the observation and its citation, download the file, and save it back in the workspace as `scopelens-notes.csv`. The next review includes it on the map. A useful citation can be as short as `SYSTEM hive, ControlSet001, TimeZoneInformation`.
+
+The network view groups hosts only when an observation records their membership in a CIDR. Two hosts on that diagram share a documented network. Routing, reachability, and current device or account state each require their own evidence. The [input guide](docs/compatibility.md) describes the note schema and importer limits.
 
 ## What it does
 

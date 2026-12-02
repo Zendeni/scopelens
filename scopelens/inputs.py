@@ -10,6 +10,7 @@ import zipfile
 import zlib
 
 from .model import Document, clean
+from .notes import NOTES_FILENAME
 
 
 @dataclass(frozen=True)
@@ -37,7 +38,7 @@ def supported(path: str) -> bool:
     p = PurePosixPath(path)
     return (not any(part.lower() in SKIP_DIRS for part in p.parts)
             and p.name.lower() not in SKIP_NAMES
-            and (p.suffix.lower() in SUFFIXES or p.name == ".target.env"))
+            and (p.suffix.lower() in SUFFIXES or p.name.lower() == NOTES_FILENAME or p.name == ".target.env"))
 
 
 def load_input(source: Path, limits: Limits | None = None,
@@ -83,15 +84,25 @@ def load_input(source: Path, limits: Limits | None = None,
         if not raw:
             coverage.append({"path": clean(path), "status": "empty", "bytes": 0, "sha256": digest})
             return
-        if b"\x00" in raw:
+        if path.lower().endswith(".xml") and raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+            try:
+                text = raw.decode("utf-16")
+            except UnicodeDecodeError:
+                skip(path, "invalid BOM-tagged UTF-16 XML", size, "error")
+                return
+        else:
+            if b"\x00" in raw:
+                skip(path, "binary or unsupported text encoding", size)
+                return
+            try:
+                text = raw.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                text = raw.decode("utf-8", errors="replace")
+                warnings.append({"code": "encoding_replaced", "path": clean(path),
+                                 "message": "Non-UTF-8 bytes replaced; interpretation may be incomplete"})
+        if "\x00" in text:
             skip(path, "binary or unsupported text encoding", size)
             return
-        try:
-            text = raw.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            text = raw.decode("utf-8", errors="replace")
-            warnings.append({"code": "encoding_replaced", "path": clean(path),
-                             "message": "Non-UTF-8 bytes replaced; interpretation may be incomplete"})
         documents.append(Document(clean(path), text, digest, len(raw)))
         coverage.append({"path": clean(path), "status": "loaded", "bytes": len(raw), "sha256": digest})
 

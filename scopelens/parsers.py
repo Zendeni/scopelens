@@ -16,6 +16,8 @@ import xml.etree.ElementTree as ET
 from xml.parsers import expat
 
 from .model import Document, clean, observation, redact, safe_url
+from .notes import NOTES_FILENAME, parse_notes
+from .windows_events import is_event_xml, parse_events
 
 
 _HEADERS = frozenset({
@@ -545,14 +547,19 @@ def _npm(doc: Document, out: list, warnings: list) -> None:
 
 def _parse_document(doc: Document, out: list, warnings: list, header_docs: list) -> None:
     name, stripped = _name(doc), doc.text.lstrip("\ufeff \t\r\n")
-    if name == ".target.env":
+    if name == NOTES_FILENAME:
+        parse_notes(doc, out, warnings)
+    elif name == ".target.env":
         _target_env(doc, out, warnings)
     elif name == "package-lock.json":
         _npm(doc, out, warnings)
     elif re.fullmatch(r"requirements(?:[._-][\w.-]+)?\.txt", name):
         _requirements(doc, out, warnings)
-    elif stripped.startswith(("<?xml", "<nmaprun", "<!DOCTYPE", "<!doctype")) or (name.endswith(".xml") and "nmap" in stripped[:500].lower()):
-        _nmap_xml(doc, out, warnings)
+    elif name.endswith(".xml") or stripped.startswith(("<?xml", "<nmaprun", "<!DOCTYPE", "<!doctype")):
+        if is_event_xml(doc.text):
+            parse_events(doc, out, warnings)
+        else:
+            _nmap_xml(doc, out, warnings)
     elif any(_SCAN_HOST.match(line) for line in doc.lines) or "nmap" in name:
         _nmap_text(doc, out, warnings)
     elif any(_HTTP_STATUS.match(line.strip()) for line in doc.lines):

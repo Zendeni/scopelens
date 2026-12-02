@@ -52,6 +52,8 @@ def _classify_coverage(coverage: list[dict], observations: list[dict],
                      "ffuf" if locator.startswith("/results/") else
                      "npm-lock" if locator.startswith(("/packages/", "/dependencies/")) else
                      "requirements" if locator == "exact requirement pin" else
+                     "analyst-notes-csv" if locator == "analyst note" else
+                     "windows-security-xml" if locator.startswith("Windows Security record ") else
                      "target-env" if locator == "target environment" else "structured")
             parser_labels.setdefault(evidence["path"], set()).add(label)
     error_paths = {w.get("path") for w in parser_warnings if any(s in w.get("code", "") for s in ("malformed", "invalid", "error", "unsafe"))}

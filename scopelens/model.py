@@ -63,10 +63,10 @@ def safe_url(value: object) -> str:
 
 
 def observation(kind: str, asset: str, data: dict, doc: Document,
-                line: int = 1, locator: str = "", confidence: str = "high") -> dict:
+                line: int = 1, locator: str = "", confidence: str = "high", *,
+                include_excerpt: bool = True) -> dict:
     asset = clean(asset, 253).lower().strip().rstrip(".") or "unattributed"
-    lines = doc.lines
-    excerpt = clean(redact(lines[line - 1]), 320) if 0 < line <= len(lines) else ""
+    excerpt = clean(redact(doc.lines[line - 1]), 320) if include_excerpt and 0 < line <= len(doc.lines) else ""
     return {
         "id": stable_id(kind, asset, data), "kind": kind, "asset": asset,
         "data": data, "confidence": confidence,

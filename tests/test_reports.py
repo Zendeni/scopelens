@@ -116,6 +116,24 @@ class ReportTests(unittest.TestCase):
         self.assertIn("No files recorded", markdown)
         self.assertEqual(json.loads(render_json({})), {})
 
+    def test_map_embeds_host_observations_and_preserves_citations_as_data(self):
+        report = report_fixture()
+        note = {"id": "n1", "kind": "note", "asset": "server.example",
+                "data": {"category": "device", "value": "Storage <A> & B",
+                         "source": 'inventory.csv, row "2"'}, "evidence": []}
+        event = {"id": "e1", "kind": "event", "asset": "server.example",
+                 "data": {"category": "application", "value": "Sample service",
+                          "event_id": 4697, "record_id": "143"}, "evidence": []}
+        report["observations"].extend([note, event])
+        page = Page(render_html(report))
+        elements = {attrs["id"]: attrs for _, attrs in page.tags if "id" in attrs}
+        mapped = json.loads(elements["lens-map"]["data-observations"])
+        self.assertIn(note, mapped)
+        self.assertIn(event, mapped)
+        self.assertFalse(any(o["kind"] == "package" for o in mapped))
+        for section in ("note-inventory", "event-inventory", "capture-note"):
+            self.assertIn(section, elements)
+
     def test_hostile_strings_cannot_escape_any_html_context(self):
         hostile = '</script><img src="https://attacker.example/pixel" onerror="alert(1)"><script>alert(2)</script>" autofocus onfocus="alert(3)'
         report = report_fixture()

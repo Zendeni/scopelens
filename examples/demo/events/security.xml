@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Events xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+  <Event>
+    <System>
+      <Provider Name="Microsoft-Windows-Security-Auditing"/>
+      <EventID>4624</EventID>
+      <TimeCreated SystemTime="2026-10-04T08:24:52.1234567Z"/>
+      <EventRecordID>3201</EventRecordID>
+      <Channel>Security</Channel>
+      <Computer>files.example.test</Computer>
+    </System>
+    <EventData>
+      <Data Name="TargetDomainName">EXAMPLE</Data>
+      <Data Name="TargetUserName">avery</Data>
+    </EventData>
+  </Event>
+  <Event>
+    <System>
+      <Provider Name="Microsoft-Windows-Security-Auditing"/>
+      <EventID>6416</EventID>
+      <TimeCreated SystemTime="2026-10-04T08:26:15.8000000Z"/>
+      <EventRecordID>3205</EventRecordID>
+      <Channel>Security</Channel>
+      <Computer>files.example.test</Computer>
+    </System>
+    <EventData><Data Name="DeviceDescription">Archive USB drive</Data></EventData>
+  </Event>
+  <Event>
+    <System>
+      <Provider Name="Microsoft-Windows-Security-Auditing"/>
+      <EventID>4697</EventID>
+      <TimeCreated SystemTime="2026-10-04T09:10:02.0000000Z"/>
+      <EventRecordID>3224</EventRecordID>
+      <Channel>Security</Channel>
+      <Computer>files.example.test</Computer>
+    </System>
+    <EventData><Data Name="ServiceName">Example Archive Indexer</Data></EventData>
+  </Event>
+</Events>

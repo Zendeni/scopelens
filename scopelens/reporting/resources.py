@@ -13,5 +13,8 @@ def dashboard_assets() -> tuple[str, str]:
     imported from an archive; no adjacent checkout or external files are needed.
     """
     assets = files(__package__).joinpath("assets")
-    return (assets.joinpath("report.css").read_text(encoding="utf-8"),
-            assets.joinpath("report.js").read_text(encoding="utf-8"))
+    def bundle(extension: str) -> str:
+        return "\n".join(assets.joinpath(f"{name}.{extension}").read_text(encoding="utf-8")
+                         for name in ("report", "map", "capture"))
+
+    return bundle("css"), bundle("js")

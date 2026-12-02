@@ -81,7 +81,7 @@ def main(argv: list[str] | None = None) -> int:
                 workspace.print_inspection(result)
             return 2 if result["scope"]["status"] == "invalid" else 0
         if args.command == "doctor":
-            print(f"ScopeLens {__version__}\nPython {platform.python_version()} | {platform.system()}\nRuntime dependencies: standard library only\nNetwork access: none\nExecution of imported scripts: none\nInputs: directory, ZIP, Nmap XML/text, httpx, ffuf, HTTP headers, package inventories\nOutputs: JSON, Markdown, standalone HTML")
+            print(f"ScopeLens {__version__}\nPython {platform.python_version()} | {platform.system()}\nRuntime dependencies: standard library only\nNetwork access: none\nExecution of imported scripts: none\nInputs: directory, ZIP, Nmap XML/text, httpx, ffuf, HTTP headers, package inventories, scopelens-notes.csv, Windows Security XML (4624, 4697, 6416)\nOutputs: JSON, Markdown, standalone HTML")
             return 0
         if args.command == "rules":
             print(json.dumps(RULES, indent=2))

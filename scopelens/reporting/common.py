@@ -26,7 +26,7 @@ def _severity(value: object) -> str:
 
 def _items(report: dict, kind: str) -> list[dict]:
     aliases = {"service": {"service"}, "web": {"web", "http", "web_endpoint"},
-               "package": {"package"}}
+               "package": {"package"}, "note": {"note"}, "event": {"event"}}
     return [item for item in report.get("observations", [])
             if item.get("kind") in aliases[kind]]
 

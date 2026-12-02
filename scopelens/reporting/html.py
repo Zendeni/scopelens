@@ -1,14 +1,27 @@
 """Self-contained HTML rendering; evidence never becomes markup or code."""
 from __future__ import annotations
 
+from datetime import datetime
 import html
+import json
 
+from .capture import render_capture
 from .common import _counts, _diff_label, _DIFF_LABELS, _items, _severity, _SEVERITIES, _text
 from .resources import dashboard_assets
 
 
 def _html(value: object) -> str:
     return html.escape(_text(value), quote=True)
+
+
+def _snapshot_time(value: object) -> str:
+    raw = _text(value)
+    try:
+        stamp = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return _html(raw)
+    label = stamp.isoformat(sep=" ", timespec="seconds").replace("+00:00", " UTC")
+    return f'<time datetime="{_html(raw)}">{_html(label)}</time>'
 
 
 def _evidence_html(evidence: list[dict]) -> str:
@@ -64,6 +77,8 @@ def _inventory_html(report: dict, kind: str, title: str, description: str) -> st
                 label = f'{data.get("port", "—")}/{data.get("protocol", "tcp")}'
             elif kind == "web":
                 label = data.get("url") or data.get("title") or "Web endpoint"
+            elif kind in {"note", "event"}:
+                label = data.get("value") or "Observation"
             else:
                 label = data.get("name") or data.get("package") or "Package"
             pairs = "".join(f'<div><dt>{_html(key.replace("_", " "))}</dt><dd>{_html(value)}</dd></div>'
@@ -139,6 +154,8 @@ def render_html(report: dict) -> str:
     source = report.get("source") or {}
     tool = report.get("tool") or {}
     scope = report.get("scope") or {}
+    mapped = [item for item in report.get("observations", []) if item.get("kind") != "package"]
+    map_data = html.escape(json.dumps(mapped, ensure_ascii=False, separators=(",", ":")), quote=True)
     findings = report.get("findings", [])
     assets = sorted({str(item.get("asset", "")) for item in
                      report.get("observations", []) + findings if item.get("asset")})
@@ -172,17 +189,22 @@ def render_html(report: dict) -> str:
 <button type="button" id="print-report" class="button no-js-hide">Print / PDF</button></header>
 <div class="layout">
 <aside class="sidebar"><p class="eyebrow">Analysis workspace</p><nav aria-label="Report sections">
-<a href="#overview">Overview</a><a href="#findings">Findings <span>{_html(counts['findings'])}</span></a>
+<a href="#evidence-map" class="no-js-hide">Evidence map</a><a href="#capture-note" class="no-js-hide">Field notes</a>
+<a href="#overview">Report overview</a><a href="#findings">Findings <span>{_html(counts['findings'])}</span></a>
 <a href="#service-inventory">Services</a><a href="#web-inventory">Web endpoints</a><a href="#package-inventory">Packages</a>
+<a href="#note-inventory">Analyst notes</a><a href="#event-inventory">Windows events</a>
 <a href="#baseline">Baseline</a><a href="#coverage">Import coverage</a></nav>
-<div class="sidebar-note"><span class="eyebrow">Evidence first</span><p>Every conclusion stays connected to its source.</p>
+<div class="sidebar-note">
 <p class="small">ScopeLens {_html(tool.get('version', '—'))}<br>Report schema {_html(report.get('schema_version', 1))}</p></div></aside>
 <main id="main">
-<section id="overview" class="hero"><div class="hero-top"><p class="eyebrow">Observe. Understand. Prioritize.</p><span class="report-label">Analysis report</span></div>
+<header class="workspace-title">
 <h1>{_html(report.get('name') or 'ScopeLens analysis')}</h1>
-<p class="hero-description">A clear view of your assets, their services, and the evidence that deserves attention.</p>
-<div class="report-meta"><span>Generated <strong>{_html(report.get('generated_at', '—'))}</strong></span>
-<span>Source <strong>{_html(source.get('name', '—'))}</strong> · {_html(source.get('kind', '—'))}</span></div>
+<p>Source <strong>{_html(source.get('name', '—'))}</strong> <span aria-hidden="true">/</span>
+Snapshot {_snapshot_time(report.get('generated_at', '—'))}</p>
+</header>
+<section id="evidence-map" class="no-js-hide" aria-label="Evidence map"><div id="lens-map" data-observations="{map_data}"></div></section>
+{render_capture()}
+<section id="overview" class="hero"><h2>Report overview</h2>
 <dl class="metrics">{metrics}</dl>
 <div class="risk-strip"><div><strong>{_html(counts['findings'])}</strong><span>review findings</span></div><div class="severity-breakdown">{breakdown}</div></div>
 </section>
@@ -194,7 +216,7 @@ def render_html(report: dict) -> str:
 <div><label for="asset-filter">Asset</label><select id="asset-filter"><option value="">All assets</option>{options}</select></div>
 <div><label for="severity-filter">Finding severity</label><select id="severity-filter"><option value="">All severities</option>{severity_options}</select></div>
 <button class="button" type="button" id="clear-filters">Reset</button><p id="filter-status" role="status" aria-live="polite"></p></section>
-<noscript><p class="notice">All report content is visible. Enable JavaScript to use the search and filter controls.</p></noscript>
+<noscript><p class="notice">The inventories below contain the imported evidence. Enable JavaScript for the map, note editor, and filters.</p></noscript>
 <section class="section" id="findings"><div class="section-heading"><div><p class="eyebrow">Prioritize your review</p><h2>Findings</h2>
 <p>Severity describes potential impact. Confidence describes support in the evidence.</p></div><span class="section-count">{len(findings)}</span></div>
 <p class="section-note">These observations require review; they do not prove exploitability.</p><div class="finding-grid">{finding_cards}</div>
@@ -202,9 +224,11 @@ def render_html(report: dict) -> str:
 {_inventory_html(report, 'service', 'Service inventory', 'Ports, protocols, and service fingerprints captured in the imported files.')}
 {_inventory_html(report, 'web', 'Web endpoints', 'Observed responses and configuration evidence. Addresses are displayed as text.')}
 {_inventory_html(report, 'package', 'Package inventory', 'Components and versions reported by the supplied inventory.')}
+{_inventory_html(report, 'note', 'Analyst notes', 'Host observations and citations supplied in your notes file.')}
+{_inventory_html(report, 'event', 'Windows events', 'Dated observations from exported Windows Security events.')}
 {_baseline_html(report)}
 {_coverage_html(report)}
-<footer><span class="brand">Scope<span>Lens</span></span><p>Built from evidence. Ready for review.</p><span>Self-contained · Offline · No external resources</span></footer>
+<footer><span class="brand">Scope<span>Lens</span></span><span>Offline evidence report</span></footer>
 </main></div>
 <script>{javascript}</script>
 </body>

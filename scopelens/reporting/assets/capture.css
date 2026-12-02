@@ -1,0 +1,136 @@
+html.js #capture-note {
+  display: block !important;
+}
+.capture-panel {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  overflow: hidden;
+}
+.capture-load, .capture-draft-heading, #capture-paging {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px 20px;
+}
+.capture-load {
+  padding: 18px 22px;
+  background: #edf3ee;
+  border-bottom: 1px solid var(--line);
+}
+#capture-note label {
+  display: block;
+  font-size: 13px;
+  font-weight: 650;
+  margin-bottom: 4px;
+}
+#capture-note label span, #capture-note small, .capture-load p,
+#capture-save-help, #capture-range {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+#capture-note label span {
+  margin-left: 5px;
+}
+.capture-load p {
+  margin: 0;
+}
+#capture-file {
+  min-width: 0;
+  max-width: 100%;
+  font-size: 12px;
+}
+#capture-form, .capture-draft {
+  padding: 20px 22px;
+}
+.capture-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 14px 18px;
+  margin-bottom: 16px;
+}
+.capture-grid input, .capture-grid select, .capture-grid textarea {
+  display: block;
+  width: 100%;
+  min-height: 38px;
+  background: var(--card);
+  border: 1px solid #becdc3;
+  border-radius: 6px;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+}
+.capture-grid textarea {
+  resize: vertical;
+}
+.capture-grid textarea:focus-visible {
+  outline: 3px solid #268474;
+  outline-offset: 3px;
+}
+#capture-note .capture-primary {
+  background: var(--teal);
+  color: white;
+  border-color: var(--teal);
+}
+.capture-draft {
+  border-top: 1px solid var(--line);
+}
+.capture-draft h3 {
+  margin: 0;
+  font-size: 16px;
+}
+#capture-count {
+  padding-left: 6px;
+  color: var(--teal);
+}
+#capture-existing {
+  border-left: 3px solid #aa7726;
+  padding: 8px 12px;
+  background: #faf4e5;
+  color: #61451b;
+  font-size: 13px;
+}
+#capture-note button:disabled {
+  opacity: .56;
+  cursor: default;
+}
+#capture-status {
+  margin: 8px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--teal);
+}
+#capture-status[data-error] {
+  color: #983b26;
+}
+#capture-list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+#capture-list li {
+  border-top: 1px solid var(--line);
+  padding: 9px 0;
+  overflow-wrap: anywhere;
+}
+#capture-list summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+#capture-list small, #capture-list p {
+  display: block;
+  margin: 5px 0;
+  white-space: pre-wrap;
+}
+#capture-list .button, #capture-paging .button {
+  padding: 5px 10px;
+}
+#capture-paging {
+  margin-top: 10px;
+}
+@media print {
+  html.js #capture-note { display: none !important; }
+}

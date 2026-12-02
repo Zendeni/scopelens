@@ -74,6 +74,8 @@ The htb-init ZIP helper writes a flat archive containing `.target.env`, `scans/`
 | httpx text | Recognizable web endpoint observations | Prefer JSONL when structured fields are available |
 | Saved HTTP headers | Recorded response headers and cookie attributes with available endpoint context | Only captured response evidence can support header and cookie checks |
 | ffuf JSON | Recorded result URLs and response metadata | A discovered URL does not establish a vulnerability |
+| Windows Security event XML | Logon account, installed service or recognized external device, keyed to the recording computer | Supports provider `Microsoft-Windows-Security-Auditing`, Security channel, events 4624, 4697 and 6416 |
+| `scopelens-notes.csv` | Host-specific observations with an analyst citation and optional time | The cited artifact is a reference supplied by the analyst |
 | `package-lock.json` | Recorded npm components and versions | Inventory only; no automatic vulnerability matching |
 | Python requirements | Explicit package/version pins | Constraints, editable sources, and unpinned requirements may not provide an exact version |
 
@@ -82,6 +84,24 @@ Nmap text emitted under the existing htb-init `scans/` filenames is supported. S
 For a saved HTTP header capture, provide one final response and an explicit `URL: https://portal.example.test/` line when the filename does not establish a unique endpoint. Redirect chains need separate captures. ScopeLens can use selected headers present in httpx JSONL, but does not assume that a httpx header map contains every response header; checks for missing headers require a complete raw capture.
 
 Other htb-init files can contain useful context for a human review but may not have a dedicated parser in this release. In particular, generic tool logs, notes, generated writeups, SMB enumeration text, LDAP output, downloaded JavaScript, and scanner summaries should not be assumed to receive full semantic analysis. ScopeLens reports coverage rather than promising universal parsing.
+
+### Field notes
+
+Place a UTF-8 file named `scopelens-notes.csv` anywhere in the imported evidence tree. The **Field notes** editor in the HTML report can open and write this file. You can also maintain it in a text editor. These rows show a documented network membership and a setting observed in an artifact.
+
+```csv
+host,kind,value,source,detail,observed_at
+192.0.2.20,network,192.0.2.0/24,network-inventory.csv row 3,LAN interface,
+files.example.test,configuration,UTC,settings.txt line 7,Configured time zone,2026-10-04T08:30:00Z
+```
+
+Required columns are `host`, `kind`, `value`, and `source`. Optional columns are `detail` and `observed_at`. Valid kinds are `os`, `user`, `application`, `configuration`, `device`, and `network`. Use a literal IP or DNS name for the host. A network value is a CIDR network address. For an IP host, the parser verifies that the address belongs to the supplied network. For a DNS name, the membership comes from your citation. Give observation times a UTC offset or `Z`. The report retains the citation as well as the imported CSV filename, line and digest. Common secret patterns are redacted during report generation. The downloaded CSV preserves the note text and belongs with the original evidence.
+
+### Windows event exports
+
+Supply a single `Event` or an `Events` wrapper containing Windows event XML. UTF-8 and BOM-marked UTF-16 XML are supported. The importer takes the host from `System/Computer`, keeps the event timestamp and record ID, and records the XML line and file digest. A logon identifies the target account in that event. A service installation or device recognition describes what happened at the recorded time. Other providers, channels and event IDs appear in import diagnostics. Raw EVTX, registry hives and disk images require interpretation outside ScopeLens.
+
+Field definitions come from Microsoft's documentation for [logon event 4624](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4624), [service installation event 4697](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4697), and [device recognition event 6416](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-6416).
 
 ## Scope
 

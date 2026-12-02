@@ -1,0 +1,9 @@
+host,kind,value,source,detail,observed_at
+192.0.2.10,network,192.0.2.0/24,Demo network inventory row 2,Portal LAN interface,
+192.0.2.20,network,192.0.2.0/24,Demo network inventory row 3,File server LAN interface,
+192.0.2.10,os,Ubuntu Server 24.04,Demo portal inventory row 1,,2026-10-04T08:30:00Z
+192.0.2.10,application,nginx,Demo portal service inventory row 4,Recorded as running,
+192.0.2.20,os,Windows Server 2022,Demo file server inventory row 1,,
+192.0.2.20,user,EXAMPLE\avery,Demo sign-in log record 3201,Interactive sign-in,2026-10-04T08:24:52Z
+192.0.2.20,device,Archive USB drive,Demo device inventory record 106,Attached storage,2026-10-04T08:26:15Z
+192.0.2.20,configuration,Time zone,Demo system settings row 7,UTC,
