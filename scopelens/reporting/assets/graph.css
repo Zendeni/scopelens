@@ -1,0 +1,51 @@
+#lens-map, .gd-diagram {
+  --tg-host: #7fc7ff;
+  --tg-network: #6ee2d0;
+  --tg-user: #c9abff;
+  --tg-device: #f3b982;
+  --tg-service: #edcc77;
+  --tg-application: #88d9ad;
+  --tg-os: #a7b5ff;
+  --tg-configuration: #ef9eae;
+  --tg-web: #7cd7e4;
+}
+.gd-diagram {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-width: 0;
+  height: clamp(450px, 54vh, 640px);
+  color-scheme: dark;
+  background-color: #101e2b;
+  background-image: radial-gradient(circle at center, #7894af28 .8px, transparent .9px),
+                    radial-gradient(ellipse at 42% 42%, #213b4d88, transparent 70%);
+  background-size: 19px 19px, 100% 100%;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.gd-diagram:focus-visible { outline: 2px solid #6ee2d0; outline-offset: -2px; }
+.gd-diagram.gd-dragging, .gd-diagram.gd-dragging .gd-target { cursor: grabbing; }
+.gd-canvas, .gd-hits { position: absolute; inset: 0; width: 100%; height: 100%; }
+.gd-hits { pointer-events: none; }
+.gd-diagram button.gd-target {
+  position: absolute;
+  display: block;
+  margin: 0;
+  padding: 0;
+  min-height: 0;
+  min-width: 0;
+  border: 0;
+  border-radius: 50%;
+  outline: 0;
+  opacity: 0;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  transform: translate(-50%, -50%);
+}
+.gd-diagram .gd-node { z-index: 1; }
+.gd-diagram .gd-target[hidden] { display: none; }
+@media (max-width: 620px) {
+  .gd-diagram { height: min(460px, 64vh); min-height: 340px; }
+}

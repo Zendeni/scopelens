@@ -189,7 +189,7 @@ def render_html(report: dict) -> str:
 <button type="button" id="print-report" class="button no-js-hide">Print / PDF</button></header>
 <div class="layout">
 <aside class="sidebar"><p class="eyebrow">Analysis workspace</p><nav aria-label="Report sections">
-<a href="#evidence-map" class="no-js-hide">Evidence map</a><a href="#capture-note" class="no-js-hide">Field notes</a>
+<a href="#evidence-map" class="no-js-hide">Network topology</a><a href="#capture-note" class="no-js-hide">Field notes</a>
 <a href="#overview">Report overview</a><a href="#findings">Findings <span>{_html(counts['findings'])}</span></a>
 <a href="#service-inventory">Services</a><a href="#web-inventory">Web endpoints</a><a href="#package-inventory">Packages</a>
 <a href="#note-inventory">Analyst notes</a><a href="#event-inventory">Windows events</a>

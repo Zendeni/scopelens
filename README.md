@@ -16,7 +16,7 @@ scopelens doctor
 scopelens analyze examples/demo -o demo-report --scope examples/scope.json
 ```
 
-Open `demo-report/report.html` in your browser. In **Hosts**, try searching for `avery` to see which identifiers carry evidence for that account. Select the match on `files.example.test` to inspect the original Windows event. Choose **Networks**, select the recorded subnet, and open a host to inspect the citation for its membership. Everything in the demo is synthetic. The same run produces `report.json` and `report.md`.
+Open `demo-report/report.html` in your browser. **Network topology** opens with a diagram of the recorded entities and their connections. Search for `avery` to focus the account's neighborhood. Click the connection labeled **logon recorded** to see the Windows event, source file, and timestamp. Drag the background to pan, use the zoom controls for a closer look, and choose **Fit** to bring the current view back into frame. Everything in the demo is synthetic. The same run produces `report.json` and `report.md`.
 
 You can run directly from the checkout without installing:
 
@@ -39,9 +39,9 @@ Keep one local workspace per lab or investigation. Save the original exports the
 
 For an existing prepared workspace, run `scopelens review /path/to/workspace` and open the printed HTML path. For a folder of exports, run `scopelens analyze /path/to/evidence -o review-001`. Add `--scope /path/to/scope.json` to apply your include and exclude lists. The Windows importer reads XML exports. For other sources, such as a registry hive, record the relevant value and cite the artifact and key in a field note.
 
-The **Evidence checklist** shows which categories have a source for the selected host. Open a category to inspect the facts or record a missing detail. In **Field notes**, open your existing notes CSV first if you have one. Add the observation and its citation, download the file, and save it back in the workspace as `scopelens-notes.csv`. The next review includes it on the map. A useful citation can be as short as `SYSTEM hive, ControlSet001, TimeZoneInformation`.
+Select a host, then **Open host notebook**, to see its **Evidence checklist**. Open a category to inspect the facts or record a missing detail. In **Field notes**, open your existing notes CSV first if you have one. Add the observation and its citation, download the file, and save it back in the workspace as `scopelens-notes.csv`. The next review includes it on the map. A useful citation can be as short as `SYSTEM hive, ControlSet001, TimeZoneInformation`.
 
-The network view groups hosts only when an observation records their membership in a CIDR. Two hosts on that diagram share a documented network. Routing, reachability, and current device or account state each require their own evidence. The [input guide](docs/compatibility.md) describes the note schema and importer limits.
+Switch **View** to isolate networks and hosts, accounts and devices, or software and services. The graph shows up to 36 nodes at a time. Search covers every entity in the report, including ones outside the current view. An edge describes what its source records. For example, **member of** comes from a cited network membership, **reported name** links two in-scope identifiers explicitly associated in an input, and **identified as** links a service to a software fingerprint. The [input guide](docs/compatibility.md) describes the note schema and importer limits.
 
 ## What it does
 
@@ -230,6 +230,7 @@ No external test framework is required:
 
 ```console
 python -m unittest discover -s tests -v
+node --test tests/test_graph_model.cjs
 python -m scopelens doctor
 python -m scopelens analyze examples/demo -o development-report --scope examples/scope.json
 ```

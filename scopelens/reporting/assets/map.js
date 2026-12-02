@@ -12,7 +12,8 @@
   const checklist = ["os", "user", "application", "configuration", "device", "network"];
   const hosts = new Map();
   const networks = new Map();
-  for (const obs of JSON.parse(root.dataset.observations || "[]")) {
+  const observations = JSON.parse(root.dataset.observations || "[]");
+  for (const obs of observations) {
     if (!obs || !obs.asset || obs.asset === "unattributed" ||
         !["target", "host", "service", "web", "note", "event"].includes(obs.kind)) continue;
     if (!hosts.has(obs.asset)) hosts.set(obs.asset, []);
@@ -127,7 +128,7 @@
   }
 
   const header = element("div", "lm-heading");
-  header.append(element("h2", "", "Evidence map"), element("span", "lm-total",
+  header.append(element("h2", "", "Network topology"), element("span", "lm-total",
     countText(hosts.size, "host identifier") + " · " + countText(networks.size, "recorded network")));
   const layout = element("div", "lm-layout");
   const index = element("div", "lm-index");
@@ -150,7 +151,10 @@
   index.append(toggle, search, searchStatus, indexRows);
   workbench.append(canvas, inspector, coverage);
   layout.append(index, workbench);
-  root.append(header, layout);
+  const graphPanel = element("div", "topology");
+  const notebook = element("details", "lm-notebook");
+  notebook.append(element("summary", "", "Host notebook"), layout);
+  root.append(header, graphPanel, notebook);
 
   function renderIndex(focusFirst = false) {
     const byHost = state.mode === "hosts";
@@ -409,4 +413,13 @@
   }
 
   selectHost(state.host);
+  createTopologyExplorer(graphPanel, buildEvidenceGraph(observations), {
+    renderFact,
+    openHost(name) {
+      notebook.open = true;
+      resetIndex("hosts");
+      state.page = Math.max(0, Math.floor(hostNames.indexOf(name) / 14));
+      selectHost(name, null, true);
+    }
+  });
 })();
