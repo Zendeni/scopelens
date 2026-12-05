@@ -10,6 +10,7 @@ from unittest import mock
 import zipfile
 
 from scopelens.inputs import Limits, load_input
+from scopelens.reports import render_html, render_markdown
 
 
 class InputTests(unittest.TestCase):
@@ -78,6 +79,50 @@ class InputTests(unittest.TestCase):
         self.assertEqual([doc.path for doc in docs], ["legacy.txt"])
         self.assertIn("\ufffd", docs[0].text)
         self.assertIn("encoding_replaced", {item["code"] for item in warnings})
+
+    def test_saved_responses_are_indexed_without_passing_body_content_to_parsers(self):
+        body = (b'<!DOCTYPE html><html><head><!-- <title>Comment</title> -->'
+                b'<script>"<title>Script</title>"</script><title>Office &lt;East&gt; '
+                b'HTB{example} token=exampletoken</title></head><body>Private text</body>')
+        self.write("page.HTML", body)
+        self.write("opaque.body", b"secret content\x00<title>Secret</title>")
+        self.write("empty.htm", b"")
+        docs, rows, warnings = load_input(self.root)
+        self.assertEqual((docs, warnings), ([], []))
+        coverage = {row["path"]: row for row in rows}
+        page = coverage["page.HTML"]
+        self.assertEqual((page["status"], page["parser"]), ("indexed", "saved-response"))
+        self.assertEqual((page["bytes"], page["sha256"]), (len(body), hashlib.sha256(body).hexdigest()))
+        self.assertEqual(page["reason"], "Saved HTML file (metadata only). Page title: Office <East> [redacted] token=[redacted]")
+        self.assertEqual(coverage["opaque.body"]["reason"], "Saved response body (metadata only)")
+        self.assertEqual(coverage["empty.htm"]["status"], "empty")
+        self.assertEqual(coverage["empty.htm"]["sha256"], hashlib.sha256(b"").hexdigest())
+        for render in (render_html, render_markdown):
+            output = render({"coverage": rows})
+            self.assertIn("Office &lt;East&gt;", output)
+            for secret in ("exampletoken", "HTB{example}", "Private text", "secret content"):
+                self.assertNotIn(secret, output)
+
+    def test_response_body_type_and_title_are_consistent_in_files_and_archives(self):
+        raw = "<html><head><title>Café</title></head></html>".encode("utf-16")
+        source = self.write("result.body", raw)
+        expected = load_input(source)
+        self.assertEqual(expected[1][0]["reason"], "Saved HTML response body (metadata only). Page title: Café")
+        bundle = self.archive([("result.body", raw)])
+        self.assertEqual(load_input(bundle), expected)
+        _, rows, _ = load_input(bundle, Limits(max_file_bytes=2))
+        self.assertEqual(rows[0]["status"], "skipped")
+
+    def test_partial_and_malformed_html_do_not_leak_body_or_abort_import(self):
+        self.write("partial.html", "<html><head><title>Unclosed title")
+        self.write("fragment.body", 'payload: "<html><title>Embedded markup</title></html>"')
+        self.write("malformed.htm", "<html><![invalid syntax[content]]><body>private</body>")
+        docs, rows, warnings = load_input(self.root)
+        self.assertEqual((docs, warnings), ([], []))
+        self.assertEqual(len(rows), 3)
+        for row in rows:
+            self.assertEqual(row["status"], "indexed")
+            self.assertNotIn("Page title:", row["reason"])
 
     def test_generated_reports_and_notes_are_excluded(self):
         self.write("scans/services.txt", "usable scanner artifact")

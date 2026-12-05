@@ -10,21 +10,25 @@ from .scope import normalize_host
 
 
 NOTES_FILENAME = "scopelens-notes.csv"
-NOTE_CATEGORIES = {"os", "user", "application", "configuration", "device", "network"}
+NOTE_CATEGORIES = ("os", "user", "application", "configuration", "device", "network", "foothold", "tool", "pivot")
 _REQUIRED = {"host", "kind", "value", "source"}
-_OPTIONAL = {"detail", "observed_at"}
+_OPTIONAL = {"detail", "observed_at", "via"}
+
+
+def _literal_host(value: str, field: str) -> str:
+    try:
+        if "/" in value or "%" in value:
+            raise ValueError
+        return normalize_host(value)
+    except ValueError:
+        raise ValueError(f"{field} must be a literal IP address or DNS name.") from None
 
 
 def _note(doc: Document, row: dict[str, str], line: int) -> dict:
-    if "/" in row["host"] or "%" in row["host"]:
-        raise ValueError("Host must be a literal IP address or DNS name.")
-    try:
-        host = normalize_host(row["host"])
-    except ValueError:
-        raise ValueError("Host must be a literal IP address or DNS name.") from None
+    host = _literal_host(row["host"], "Host")
     category = row["kind"].lower()
     if category not in NOTE_CATEGORIES:
-        raise ValueError("Kind must be os, user, application, configuration, device, or network.")
+        raise ValueError("Supported note kinds are " + ", ".join(NOTE_CATEGORIES) + ".")
     data = {"category": category}
     for key in ("value", "source", "detail"):
         value = row.get(key, "")
@@ -48,6 +52,16 @@ def _note(doc: Document, row: dict[str, str], line: int) -> dict:
         if address is not None and address not in network:
             raise ValueError("Host address falls outside the cited network.")
         data["value"] = str(network)
+    via = row.get("via", "")
+    if category == "pivot":
+        data["value"] = _literal_host(row["value"], "Destination")
+        if data["value"] == host:
+            raise ValueError("A pivot must name two distinct hosts.")
+        if len(via) > 80 or len(via.splitlines()) > 1:
+            raise ValueError("Use a single tool name of up to 80 characters for via.")
+        data["via"] = redact(via).strip()
+    elif via:
+        raise ValueError("Use via only for a pivot observation.")
     stamp = row.get("observed_at", "")
     if stamp and not valid_observation_time(stamp):
         raise ValueError("observed_at must be an ISO 8601 date and time with a UTC offset or Z.")
@@ -66,7 +80,7 @@ def parse_notes(doc: Document, out: list, warnings: list) -> None:
         headers = [field.strip().lower() for field in next(reader, [])]
         fields = set(headers)
         if len(fields) != len(headers) or not _REQUIRED <= fields or fields - (_REQUIRED | _OPTIONAL):
-            warn(line, "Use a unique column for host, kind, value, and source. Optional columns are detail and observed_at.")
+            warn(line, "Use a unique column for host, kind, value, and source. Optional columns are detail, observed_at, and via.")
             return
         while True:
             line = reader.line_num + 1

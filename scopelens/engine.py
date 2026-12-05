@@ -40,12 +40,15 @@ def _classify_coverage(coverage: list[dict], observations: list[dict],
                        parser_warnings: list[dict]) -> None:
     """Annotate import coverage using the observations and diagnostics produced."""
     observed_paths = {e["path"] for item in observations for e in item["evidence"]}
-    warned_paths = {w.get("path") for w in parser_warnings}
+    diagnostics = {}
+    for warning in parser_warnings:
+        diagnostics.setdefault(warning.get("path"), []).append(warning)
     parser_labels = {}
     for item in observations:
         for evidence in item["evidence"]:
             locator = evidence.get("locator", "")
             label = ("nmap-xml" if locator.startswith("/nmaprun") else
+                     "nmap-grepable" if locator.startswith("Nmap grepable ") else
                      "nmap-text" if locator.startswith("Nmap") else
                      "http-headers" if locator == "HTTP response headers" else
                      "httpx" if locator in {"httpx record", "HTTP URL row"} else
@@ -62,17 +65,32 @@ def _classify_coverage(coverage: list[dict], observations: list[dict],
             row["status"] = "parsed" if row["path"] in observed_paths else "error" if row["path"] in error_paths else "unrecognized"
             if row["path"] in parser_labels:
                 row["parser"] = ", ".join(sorted(parser_labels[row["path"]]))
-            if row["path"] in warned_paths:
-                row["reason"] = "Import diagnostics present; inspect warnings"
-            if row["status"] == "unrecognized":
-                row["reason"] = "No supported observations found; this is not a clean bill of health"
+            messages = diagnostics.get(row["path"], [])
+            if messages:
+                first = messages[0]
+                row["reason"] = redact(first["message"])
+                if len(messages) > 1:
+                    row["reason"] += f" ({len(messages)} diagnostics for this file.)"
+                if row["status"] == "unrecognized":
+                    if first["code"] == "unattributed-headers":
+                        row.update(status="unattributed", parser="http-headers")
+                    elif first["code"] == "nmap-host-timeout":
+                        row["status"] = "no_observations"
+            elif row["status"] == "unrecognized":
+                row["reason"] = "No supported observations found."
+
+
+def _observation_hosts(item: dict) -> tuple[str, ...]:
+    if item["kind"] == "note" and item["data"].get("category") == "pivot":
+        return item["asset"], item["data"]["value"]
+    return (item["asset"],)
 
 
 def _summarize(observations: list[dict], findings: list[dict], coverage: list[dict]) -> dict:
     services = {(item["asset"], item["data"].get("protocol"), item["data"].get("port"))
                 for item in observations if item["kind"] == "service"}
-    assets = {item["asset"] for item in observations
-              if item["asset"] != "unattributed" and item["kind"] != "package"}
+    assets = {host for item in observations if item["kind"] != "package"
+              for host in _observation_hosts(item) if host != "unattributed"}
     endpoints = {item["data"].get("url") for item in observations if item["kind"] == "web"}
     return {
         "assets": len(assets),
@@ -104,7 +122,8 @@ def analyze_documents(source: Path, documents: list[Document], coverage: list[di
     observations = deduplicate(observations)
     warnings.extend(_conflict_warnings(observations))
     _classify_coverage(coverage, observations, parser_warnings)
-    selected = [o for o in observations if o["kind"] == "package" or in_scope(o["asset"], scope)]
+    selected = [o for o in observations
+                if o["kind"] == "package" or all(in_scope(host, scope) for host in _observation_hosts(o))]
     if any(o["kind"] == "package" for o in selected):
         warnings.append({"code": "unattributed_packages", "path": "", "message": "Package inventory is retained independently of host scope because manifests do not establish a host association"})
     outside = len(observations) - len(selected)

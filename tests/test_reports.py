@@ -116,6 +116,39 @@ class ReportTests(unittest.TestCase):
         self.assertIn("No files recorded", markdown)
         self.assertEqual(json.loads(render_json({})), {})
 
+    def test_host_inventory_keeps_each_identity_record_and_its_source(self):
+        asset = "192.0.2.10"
+        records = [
+            {"kind": "host", "asset": asset, "data": {"ip": asset, "host": "build.example"},
+             "evidence": [{"path": "hosts.csv", "line": 8, "sha256": "a" * 64}]},
+            {"kind": "target", "asset": asset, "data": {"ip": asset, "name": "Build <VM>"},
+             "evidence": [{"path": "scan.xml", "line": 12, "sha256": "b" * 64}]},
+        ]
+        report = {"observations": records}
+        source = render_html(report)
+        section = source.split('id="host-inventory"', 1)[1].split('</section>', 1)[0]
+        cards = [attrs for tag, attrs in Page(section).tags if tag == "article"]
+        self.assertIn('href="#host-inventory"', source)
+        self.assertEqual(len(cards), 2)
+        for card, record in zip(cards, records):
+            self.assertIn("data-filterable", card)
+            self.assertEqual(card["data-asset"], asset)
+            self.assertIn(record["kind"], card["data-search"])
+            self.assertIn(record["evidence"][0]["path"], card["data-search"])
+            self.assertIn(f'<dt>Record type</dt><dd>{record["kind"]}</dd>', section)
+        self.assertIn("<h3>build.example</h3>", section)
+        self.assertIn("<h3>Build &lt;VM&gt;</h3>", section)
+        self.assertIn("Line 8", section)
+        self.assertIn("Line 12", section)
+        markdown = render_markdown(report)
+        self.assertIn("## Host inventory", markdown)
+        self.assertIn("- Record type: host", markdown)
+        self.assertIn("- Record type: target", markdown)
+        self.assertIn(r"build\.example", markdown)
+        self.assertIn("Build &lt;VM&gt;", markdown)
+        self.assertIn(r"hosts\.csv, line 8", markdown)
+        self.assertIn(r"scan\.xml, line 12", markdown)
+
     def test_map_embeds_host_observations_and_preserves_citations_as_data(self):
         report = report_fixture()
         note = {"id": "n1", "kind": "note", "asset": "server.example",

@@ -172,8 +172,21 @@ class EngineTests(unittest.TestCase):
         self.write("httpx.jsonl", '{"url":"https://portal.example.test/","status_code":200}\n{\n')
         report = self.report()
         self.assertEqual(report["coverage"][0]["status"], "parsed")
-        self.assertIn("diagnostics", report["coverage"][0].get("reason", "").lower())
+        self.assertIn("line 2", report["coverage"][0]["reason"].lower())
         self.assertTrue(any("malformed" in warning["code"] for warning in report["warnings"]))
+
+    def test_unattributed_response_is_visible_without_guessing_an_asset(self):
+        self.write("capture.headers", "HTTP/1.1 100 Continue\n\nHTTP/2 403\n"
+                   "Content-Type: text/html\nSet-Cookie: id=private-cookie\n"
+                   "Server: private-banner\nX-Private-Header: private-value\n")
+        report = self.report()
+        row, = report["coverage"]
+        self.assertEqual((row["status"], row["parser"]), ("unattributed", "http-headers"))
+        self.assertIn("HTTP 403 at line 3", row["reason"])
+        self.assertIn("content-type, server", row["reason"])
+        self.assertNotIn("private-", json.dumps(report).lower())
+        self.assertEqual(report["observations"], [])
+        self.assertEqual(report["summary"]["web_endpoints"], 0)
 
     def test_scoped_packages_remain_unassociated_inventory(self):
         self.nmap("Nmap scan report for 192.0.2.10\n53/tcp open domain\n")

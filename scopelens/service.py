@@ -78,7 +78,7 @@ def format_analysis_summary(result: AnalysisResult) -> str:
     report = result.report
     summary = report["summary"]
     lines = [f"ScopeLens | {summary['assets']} assets | {summary['services']} services | {summary['findings']} review findings",
-             f"Coverage: {summary['files_parsed']}/{summary['files_total']} artifacts parsed | {len(report['warnings'])} diagnostics",
+             f"Coverage: {summary['files_parsed']}/{summary['files_total']} import entries produced observations | {len(report['warnings'])} diagnostics",
              f"Reports: {result.output}"]
     lines.extend(f"  {warning['code']}: {warning.get('path', '')} {warning['message']}"
                  for warning in report["warnings"][:8])

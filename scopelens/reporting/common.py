@@ -25,10 +25,16 @@ def _severity(value: object) -> str:
 
 
 def _items(report: dict, kind: str) -> list[dict]:
-    aliases = {"service": {"service"}, "web": {"web", "http", "web_endpoint"},
+    aliases = {"host": {"host", "target"}, "service": {"service"}, "web": {"web", "http", "web_endpoint"},
                "package": {"package"}, "note": {"note"}, "event": {"event"}}
     return [item for item in report.get("observations", [])
             if item.get("kind") in aliases[kind]]
+
+
+def _inventory_fields(item: dict):
+    if item.get("kind") in {"host", "target"}:
+        yield "Record type", item["kind"]
+    yield from (item.get("data") or {}).items()
 
 
 def _counts(report: dict) -> dict:

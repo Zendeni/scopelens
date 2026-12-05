@@ -111,7 +111,7 @@ class LocalCase:
 
     def _build(self, conn, extra=None) -> dict:
         docs, rows, warnings = list(self.documents), list(self.coverage), list(self.warnings)
-        used = sum(d.size for d in docs)
+        used = sum(row["bytes"] for row in rows if row.get("sha256"))
         changed, revision = [], 0
 
         def append(name, digest, raw, *, stored=False):
@@ -129,9 +129,10 @@ class LocalCase:
             if any(row["path"] == virtual_path for row in rows):
                 raise ValueError("An input artifact already uses the import's evidence path.")
             doc, row, messages = decode_artifact(virtual_path, raw)
-            if doc is None:
+            if doc is not None:
+                docs.append(doc)
+            elif row["status"] != "indexed":
                 raise ValueError(row.get("reason", "The selected artifact is empty."))
-            docs.append(doc)
             rows.append(row)
             warnings.extend(messages)
             used += len(raw)
@@ -175,14 +176,17 @@ class LocalCase:
                 raise ValueError("This import would displace existing observations. Review the file in a separate case.")
             added = [i for i in current if i not in original]
             reinforced = [i for i in current if i in original and current[i]["evidence"] != original[i]["evidence"]]
-            messages = [w["message"] for w in after["warnings"] if w.get("path") == after["coverage"][-1]["path"]]
-            if not added and not reinforced:
+            row = after["coverage"][-1]
+            messages = [w["message"] for w in after["warnings"] if w.get("path") == row["path"]]
+            coverage_only = row["status"] in {"indexed", "unattributed"}
+            if not added and not reinforced and not coverage_only:
                 raise ValueError("No additional in-scope evidence was recognized. " + " ".join(messages[:3]))
             ticket = secrets.token_urlsafe(24)
             self.pending[ticket] = (revision, name, digest, raw, added + reinforced)
             if len(self.pending) > 4:
                 self.pending.popitem(last=False)
             return {"ticket": ticket, "added": len(added), "reinforced": len(reinforced),
+                    "coverage_reason": row["reason"] if coverage_only else "",
                     "warnings": messages[:4], "observations": [o for o in current.values() if o["kind"] != "package"]}
 
     def accept(self, ticket: str) -> dict:

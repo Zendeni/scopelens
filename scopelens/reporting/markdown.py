@@ -4,7 +4,7 @@ from __future__ import annotations
 import html
 import re
 
-from .common import _counts, _diff_label, _DIFF_LABELS, _items, _severity, _SEVERITIES, _text
+from .common import _counts, _diff_label, _DIFF_LABELS, _inventory_fields, _items, _severity, _SEVERITIES, _text
 
 
 def _md(value: object) -> str:
@@ -37,7 +37,7 @@ def render_markdown(report: dict) -> str:
              f"Source: {_md(source.get('name', '—'))} ({_md(source.get('kind', '—'))})", "",
              "Evidence-based review of imported files. Severity expresses potential impact; confidence "
              "expresses support in the supplied evidence. Findings require review and do not prove exploitability.", "",
-             "## Overview", "", "| Assets | Services | Web endpoints | Packages | Findings | Files parsed |",
+             "## Overview", "", "| Assets | Services | Web endpoints | Packages | Findings | Import entries with observations |",
              "| --- | --- | --- | --- | --- | --- |",
              f"| {_md(counts['assets'])} | {_md(counts['services'])} | {_md(counts['web_endpoints'])} | "
              f"{_md(counts['packages'])} | {_md(counts['findings'])} | "
@@ -60,7 +60,7 @@ def render_markdown(report: dict) -> str:
                       _md(item.get("detail", "")), "", "**Recommended action**", "",
                       _md(item.get("remediation", "Review the source evidence.")), "", "**Evidence**", ""])
         lines.extend(_evidence_markdown(item.get("evidence", [])))
-    for kind, heading in (("service", "Service inventory"), ("web", "Web inventory"),
+    for kind, heading in (("host", "Host inventory"), ("service", "Service inventory"), ("web", "Web inventory"),
                           ("package", "Package inventory"), ("note", "Analyst notes"),
                           ("event", "Windows Security events")):
         lines.extend([f"## {heading}", ""])
@@ -72,7 +72,7 @@ def render_markdown(report: dict) -> str:
         for item in inventory:
             lines.extend([f"### {_md(item.get('asset', '—'))}", "",
                           f"Confidence: {_md(item.get('confidence', 'unknown'))}", ""])
-            for key, value in (item.get("data") or {}).items():
+            for key, value in _inventory_fields(item):
                 lines.append(f"- {_md(key)}: {_md(value)}")
             lines.append("")
             lines.extend(_evidence_markdown(item.get("evidence", [])))

@@ -70,9 +70,11 @@ The htb-init ZIP helper writes a flat archive containing `.target.env`, `scans/`
 | --- | --- | --- |
 | Nmap XML | Host and service observations, protocol, port, service identity and recorded details | Scanner observations are not proof of reachability at analysis time |
 | Nmap text | Reported host context and service rows, including their recorded state | Text output has less structure than XML; ambiguous context cannot be repaired by guessing |
+| Nmap grepable (`.gnmap`) | Host addresses and names, recorded TCP/UDP ports, states and service details, cited by line and port entry | Hosts marked as timed out in the same scan are omitted. Owner and RPC fields are excluded. |
+| Saved response bodies (`.html`, `.htm`, `.body`) | File size, SHA-256, type and available HTML title appear in import coverage | Body contents alone cannot establish a host or URL. |
 | httpx JSONL | Web endpoints, recorded status, titles, technology and selected saved response details | Missing fields in a JSON record are not equivalent to absent controls |
 | httpx text | Recognizable web endpoint observations | Prefer JSONL when structured fields are available |
-| Saved HTTP headers | Recorded response headers and cookie attributes with available endpoint context | Only captured response evidence can support header and cookie checks |
+| Saved HTTP headers | Recorded response headers and cookie attributes with available endpoint context | For a single response without a known URL, coverage shows its status, source line and recognized header names. |
 | ffuf JSON | Recorded result URLs and response metadata | A discovered URL does not establish a vulnerability |
 | Windows Security event XML | Logon account, installed service or recognized external device, keyed to the recording computer | Supports provider `Microsoft-Windows-Security-Auditing`, Security channel, events 4624, 4697 and 6416 |
 | `scopelens-notes.csv` | Host-specific observations with an analyst citation and optional time | The cited artifact is a reference supplied by the analyst |
@@ -95,7 +97,7 @@ host,kind,value,source,detail,observed_at
 files.example.test,configuration,UTC,settings.txt line 7,Configured time zone,2026-10-04T08:30:00Z
 ```
 
-Required columns are `host`, `kind`, `value`, and `source`. Optional columns are `detail` and `observed_at`. Valid kinds are `os`, `user`, `application`, `configuration`, `device`, and `network`. Use a literal IP or DNS name for the host. A network value is a CIDR network address. For an IP host, the parser verifies that the address belongs to the supplied network. For a DNS name, the membership comes from your citation. Give observation times a UTC offset or `Z`. The report retains the citation as well as the imported CSV filename, line and digest. Common secret patterns are redacted during report generation. The downloaded CSV preserves the note text and belongs with the original evidence.
+Required columns are `host`, `kind`, `value`, and `source`. Optional columns are `detail`, `observed_at` and `via`. Valid kinds are `os`, `user`, `application`, `configuration`, `device`, `network`, `tool`, `foothold` and `pivot`. A recorded pivot has two distinct host identifiers, both subject to scope. Only these records may have a nonempty `via` field. Use a literal IP or DNS name for the host. A network value is a CIDR network address. For an IP host, the parser verifies that the address belongs to the supplied network. For a DNS name, the membership comes from your citation. Give observation times a UTC offset or `Z`. The report retains the citation as well as the imported CSV filename, line and digest. Common secret patterns are redacted during report generation. The downloaded CSV preserves the note text and belongs with the original evidence.
 
 ### Windows event exports
 
@@ -136,7 +138,7 @@ The default CLI limits are fixed for this release:
 
 Parser diagnostics are also bounded at 100 per document and 1,000 across an analysis, plus a terminal limit warning. Web records are bounded to 256 cookie entries and 256 technology entries. Reaching a parser limit preserves observations already imported, so a file marked parsed can still be incomplete; inspect its warnings.
 
-ZIP files are read in place and never extracted. Unsafe, duplicate, or ambiguous archive member names reject the archive; encrypted entries and archive links are skipped. Directory symlinks, file symlinks, special files, and common generated or sensitive directories such as `.git`, `node_modules`, `loot`, and `reports` are skipped. Import coverage records parsed, unrecognized, empty, skipped, or error states. Coverage describes import before scope filtering, so a parsed artifact may contribute no in-scope observations.
+ZIP files are read in place and never extracted. Unsafe, duplicate, or ambiguous archive member names reject the archive; encrypted entries and archive links are skipped. Directory symlinks, file symlinks, special files, and common generated or sensitive directories such as `.git`, `node_modules`, `loot`, and `reports` are skipped. Import coverage records one entry per file or excluded directory. Alongside parsed, unrecognized, empty, skipped and error entries, it identifies indexed response bodies, unattributed headers and timeout-only scans that yielded no observations. Coverage describes import before scope filtering, so a parsed artifact may contribute no in-scope observations.
 
 ## Diagnostics and limitations
 

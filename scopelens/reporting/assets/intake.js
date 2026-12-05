@@ -47,6 +47,7 @@ function createEvidenceIntake(container, observations, {flush} = {}) {
   for (const action of [accept, cancel]) { action.type = "button"; actions.append(action); }
   actions.hidden = true;
   let ticket = null, serial = 0, saving = false;
+  let destination = "#latest-import";
   const revision = Number(document.getElementById("lens-map").dataset.importRevision);
   const baseGraph = buildEvidenceGraph(observations);
   const nodeIds = new Set(baseGraph.nodes.map(n => n.id));
@@ -70,25 +71,33 @@ function createEvidenceIntake(container, observations, {flush} = {}) {
     try {
       const result = await scopeLensCaseRequest("/api/preview", undefined, {file, revision});
       if (current !== serial) return;
-      const after = buildEvidenceGraph(result.observations);
-      const nodes = after.nodes.filter(node => !nodeIds.has(node.id));
-      const edges = after.edges.filter(edge => !edgeIds.has(edge.id));
-      const facts = [
-        [nodes.filter(n => n.kind === "host").length, "new hosts"],
-        [nodes.length, "new entities"], [edges.length, "new connections"],
-        [result.added, "new observations"], [result.reinforced, "observations with additional evidence"],
-      ];
-      const metrics = make("dl");
-      for (const [value, label] of facts) {
-        const group = make("div");
-        group.append(make("dt", label), make("dd", String(value)));
-        metrics.append(group);
+      if (result.coverage_reason) {
+        preview.append(make("p", "This file will appear in Import coverage."), make("p", result.coverage_reason));
+        destination = "#coverage";
+      } else {
+        destination = "#latest-import";
+        const after = buildEvidenceGraph(result.observations);
+        const nodes = after.nodes.filter(node => !nodeIds.has(node.id));
+        const edges = after.edges.filter(edge => !edgeIds.has(edge.id));
+        const facts = [
+          [nodes.filter(n => n.kind === "host").length, "new hosts"],
+          [nodes.length, "new entities"], [edges.length, "new connections"],
+          [result.added, "new observations"], [result.reinforced, "observations with additional evidence"],
+        ];
+        const metrics = make("dl");
+        for (const [value, label] of facts) {
+          const group = make("div");
+          group.append(make("dt", label), make("dd", String(value)));
+          metrics.append(group);
+        }
+        preview.append(metrics);
+        if (nodes.length) {
+          preview.append(make("p", "New entities include " + nodes.slice(0, 5).map(n => n.label).join(", ")));
+        }
       }
-      preview.append(metrics);
-      if (nodes.length) {
-        preview.append(make("p", "New entities include " + nodes.slice(0, 5).map(n => n.label).join(", ")));
+      for (const warning of result.warnings) {
+        if (warning !== result.coverage_reason) preview.append(make("p", warning));
       }
-      for (const warning of result.warnings) preview.append(make("p", warning));
       ticket = result.ticket;
       actions.hidden = false;
       status.textContent = "Preview for " + file.name;
@@ -121,7 +130,7 @@ function createEvidenceIntake(container, observations, {flush} = {}) {
     try {
       if (flush && await flush() === false) throw new Error("Save your case notes before accepting this import.");
       await scopeLensCaseRequest("/api/accept", {ticket});
-      window.history.replaceState(null, "", "#latest-import");
+      window.history.replaceState(null, "", destination);
       window.location.reload();
     } catch (error) {
       saving = false;

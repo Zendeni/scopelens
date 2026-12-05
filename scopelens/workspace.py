@@ -234,7 +234,7 @@ def inspect(path: Path) -> dict:
         diagnostics.append({"code": "reports_unavailable", "message": redact(exc)})
     counts = Counter(row["status"] for row in coverage)
     return {"workspace": str(workspace), "targets": [item["data"] for item in targets],
-            "scope": scope, "artifact_counts": {key: counts[key] for key in ("loaded", "empty", "skipped", "error")},
+            "scope": scope, "artifact_counts": {key: counts[key] for key in ("loaded", "indexed", "empty", "skipped", "error")},
             "artifacts": coverage, "reports": reports, "diagnostics": diagnostics}
 
 

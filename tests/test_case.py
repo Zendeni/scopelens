@@ -49,9 +49,43 @@ class CaseTests(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.source.iterdir()), ["first.nmap", "scope.json"])
         self.assertEqual((self.source / "first.nmap").read_bytes(), self.scan)
 
+    def test_coverage_only_imports_preserve_graph_across_retry_and_restart(self):
+        observations = self.case.snapshot()["observations"]
+        artifacts = [("page.html", b"<title>Saved page</title>", "indexed"),
+                     ("page.body", b"Response body", "indexed"),
+                     ("response.headers", b"HTTP/1.1 200 OK\r\nServer: example\r\n", "unattributed")]
+        for revision, (name, raw, status) in enumerate(artifacts):
+            with self.subTest(name=name):
+                preview = self.case.preview(name, raw, revision)
+                self.assertEqual((preview["added"], preview["reinforced"]), (0, 0))
+                self.assertEqual(self.case.snapshot()["case_import_revision"], revision)
+                self.case.accept(preview["ticket"])
+                self.case = self.reopen()
+                self.assertEqual(self.case.accept(preview["ticket"]), {"revision": revision + 1})
+                report = self.case.snapshot()
+                row = next(r for r in report["coverage"] if r["path"].endswith("/" + name))
+                self.assertEqual(row["status"], status)
+                self.assertTrue(row["reason"])
+                self.assertEqual(preview["coverage_reason"], row["reason"])
+                self.assertEqual(report["observations"], observations)
+                self.assertEqual(report["case_changed_observations"], [])
+                with self.assertRaisesRegex(ValueError, "already exist"):
+                    self.case.preview(name, raw, revision + 1)
+
+    def test_workspace_coverage_only_and_binary_files_count_towards_case_budget(self):
+        (self.source / "page.html").write_bytes(b"<p>test</p>")
+        (self.source / "binary.txt").write_bytes(b"\x00" * 10)
+        self.case = self.reopen()
+        used = len(self.scan) + len(b"<p>test</p>") + 10
+        self.case.limits = Limits(max_total_bytes=used + len(b"abcd"))
+        self.case.accept(self.case.preview("first.body", b"abcd", 0)["ticket"])
+        with self.assertRaisesRegex(ValueError, "input limits"):
+            self.case.preview("extra.body", b"e", 1)
+
     def test_out_of_scope_unrecognized_and_unsafe_names_leave_case_unchanged(self):
         for name, raw in (("../second.nmap", self.scan), ("other.txt", b"unrecognized"),
                           ("bad.xml", b"\x00bad"), ("first.nmap", self.scan),
+                          ("empty.html", b""), ("unknown.dat", b"data"),
                           ("second.nmap", self.scan.replace(b"192.0.2.7", b"198.51.100.7"))):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 self.case.preview(name, raw, 0)

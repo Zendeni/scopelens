@@ -11,6 +11,7 @@ import zlib
 
 from .model import Document, clean
 from .notes import NOTES_FILENAME
+from .saved_response import SAVED_RESPONSE_SUFFIXES, saved_response_reason
 
 
 @dataclass(frozen=True)
@@ -26,7 +27,7 @@ SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", "loot",
 SKIP_NAMES = {"report.json", "report.html", "report.md", "recon-analysis.md",
               "notes.md", "writeup.md", "recon-console.log", "scope.json",
               "assessment.json", "analysis.md"}
-SUFFIXES = {".xml", ".txt", ".nmap", ".gnmap", ".json", ".jsonl", ".ndjson", ".md", ".headers", ".log"}
+SUFFIXES = {".xml", ".txt", ".nmap", ".gnmap", ".json", ".jsonl", ".ndjson", ".md", ".headers", ".log"} | SAVED_RESPONSE_SUFFIXES
 
 
 def is_link(path: Path) -> bool:
@@ -46,6 +47,11 @@ def decode_artifact(path: str, raw: bytes) -> tuple[Document | None, dict, list[
     digest = hashlib.sha256(raw).hexdigest()
     row = {"path": clean(path), "bytes": len(raw), "sha256": digest, "status": "loaded"}
     warnings = []
+    suffix = PurePosixPath(path).suffix.lower()
+    if suffix in SAVED_RESPONSE_SUFFIXES:
+        row.update(status="indexed" if raw else "empty", parser="saved-response",
+                   reason=saved_response_reason(suffix, raw))
+        return None, row, warnings
     if not raw:
         row["status"] = "empty"
         return None, row, warnings

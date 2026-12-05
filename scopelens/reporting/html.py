@@ -6,7 +6,7 @@ import html
 import json
 
 from .capture import render_capture
-from .common import _counts, _diff_label, _DIFF_LABELS, _items, _severity, _SEVERITIES, _text
+from .common import _counts, _diff_label, _DIFF_LABELS, _inventory_fields, _items, _severity, _SEVERITIES, _text
 from .resources import dashboard_assets
 
 
@@ -39,7 +39,7 @@ def _evidence_html(evidence: list[dict]) -> str:
 
 def _filter_attrs(item: dict, category: str) -> str:
     search = " ".join(_text(item.get(key, "")) for key in
-                      ("asset", "title", "subject", "rule_id", "detail", "remediation", "data", "evidence"))
+                      ("asset", "kind", "title", "subject", "rule_id", "detail", "remediation", "data", "evidence"))
     level = _severity(item.get("severity")) if category == "finding" else ""
     return (f'data-filterable data-category="{category}" data-asset="{_html(item.get("asset", ""))}" '
             f'data-severity="{level}" data-search="{_html(search.lower())}"')
@@ -73,7 +73,9 @@ def _inventory_html(report: dict, kind: str, title: str, description: str) -> st
         parts.append('<div class="inventory-grid">')
         for item in inventory:
             data = item.get("data") or {}
-            if kind == "service":
+            if kind == "host":
+                label = data.get("name") or data.get("host") or data.get("ip") or item.get("asset") or "Host"
+            elif kind == "service":
                 label = f'{data.get("port", "—")}/{data.get("protocol", "tcp")}'
             elif kind == "web":
                 label = data.get("url") or data.get("title") or "Web endpoint"
@@ -82,7 +84,7 @@ def _inventory_html(report: dict, kind: str, title: str, description: str) -> st
             else:
                 label = data.get("name") or data.get("package") or "Package"
             pairs = "".join(f'<div><dt>{_html(key.replace("_", " "))}</dt><dd>{_html(value)}</dd></div>'
-                            for key, value in data.items())
+                            for key, value in _inventory_fields(item))
             parts.append(f'<article class="inventory-card" {_filter_attrs(item, kind)}>'
                          f'<p class="eyebrow">{_html(item.get("asset", "—"))}</p><h3>{_html(label)}</h3>'
                          f'<p class="confidence">Confidence <strong>{_html(item.get("confidence", "unknown"))}</strong></p>'
@@ -200,6 +202,7 @@ def render_html(report: dict, *, case_token: str | None = None) -> str:
 <aside class="sidebar"><p class="eyebrow">Analysis workspace</p><nav aria-label="Report sections">
 <a href="#evidence-map" class="no-js-hide">Network topology</a><a href="#capture-note" class="no-js-hide">Field notes</a>
 <a href="#overview">Report overview</a><a href="#findings">Findings <span>{_html(counts['findings'])}</span></a>
+<a href="#host-inventory">Hosts</a>
 <a href="#service-inventory">Services</a><a href="#web-inventory">Web endpoints</a><a href="#package-inventory">Packages</a>
 <a href="#note-inventory">Analyst notes</a><a href="#event-inventory">Windows events</a>
 <a href="#baseline">Baseline</a><a href="#coverage">Import coverage</a></nav>
@@ -218,8 +221,8 @@ Snapshot {_snapshot_time(report.get('generated_at', '—'))}</p>
 <div class="risk-strip"><div><strong>{_html(counts['findings'])}</strong><span>review findings</span></div><div class="severity-breakdown">{breakdown}</div></div>
 </section>
 <div class="context-grid"><div class="context-card"><h2>Analysis scope</h2><dl><dt>Include</dt><dd>{include}</dd><dt>Exclude</dt><dd>{exclude}</dd></dl></div>
-<div class="context-card"><h2>Evidence coverage</h2><p class="coverage-stat"><strong>{_html(counts['files_parsed'])}</strong> / {_html(counts['files_total'])} files parsed</p>
-<p class="quiet">Results describe the supplied evidence. Missing data and skipped files can leave gaps.</p></div></div>
+<div class="context-card"><h2>Evidence coverage</h2><p class="coverage-stat"><strong>{_html(counts['files_parsed'])}</strong> / {_html(counts['files_total'])} import entries produced observations</p>
+<p class="quiet">Import coverage lists files and excluded directories with their status and diagnostics.</p></div></div>
 <section class="filter-bar no-js-hide" aria-label="Filter report"><div class="search-control"><label for="text-filter">Search evidence</label>
 <input id="text-filter" type="search" placeholder="Asset, port, rule, or evidence…" autocomplete="off"></div>
 <div><label for="asset-filter">Asset</label><select id="asset-filter"><option value="">All assets</option>{options}</select></div>
@@ -230,6 +233,7 @@ Snapshot {_snapshot_time(report.get('generated_at', '—'))}</p>
 <p>Severity describes potential impact. Confidence describes support in the evidence.</p></div><span class="section-count">{len(findings)}</span></div>
 <p class="section-note">These observations require review; they do not prove exploitability.</p><div class="finding-grid">{finding_cards}</div>
 <p class="empty filter-empty" hidden>No findings match the current filters.</p></section>
+{_inventory_html(report, 'host', 'Host inventory', 'Names and addresses from host and target records.')}
 {_inventory_html(report, 'service', 'Service inventory', 'Ports, protocols, and service fingerprints captured in the imported files.')}
 {_inventory_html(report, 'web', 'Web endpoints', 'Observed responses and configuration evidence. Addresses are displayed as text.')}
 {_inventory_html(report, 'package', 'Package inventory', 'Components and versions reported by the supplied inventory.')}

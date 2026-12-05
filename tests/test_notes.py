@@ -25,6 +25,54 @@ def parse(text):
 
 
 class NoteTests(unittest.TestCase):
+    def test_pivot_checks_both_hosts_and_preserves_its_evidence(self):
+        body = "host,kind,value,source,via\nRelay.Example.,pivot,2001:0db8::1,log row 5,Chisel\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "scopelens-notes.csv"
+            path.write_text(body, encoding="utf-8")
+            both = {"include": ["relay.example", "2001:db8::/32"]}
+            report = analyze(path, scope=both)
+            self.assertEqual(report["summary"]["assets"], 2)
+            self.assertEqual(len(report["observations"]), 1)
+            pivot = report["observations"][0]
+            self.assertEqual(pivot["asset"], "relay.example")
+            self.assertEqual(pivot["data"]["value"], "2001:db8::1")
+            self.assertEqual(pivot["data"]["via"], "Chisel")
+            self.assertEqual(pivot["data"]["source"], "log row 5")
+            self.assertEqual(pivot["evidence"][0]["line"], 2)
+            for scope in ({"include": ["relay.example"]}, {"include": ["2001:db8::/32"]},
+                          {**both, "exclude": ["2001:db8::1"]}, {**both, "exclude": ["relay.example"]}):
+                with self.subTest(scope=scope):
+                    report = analyze(path, scope=scope)
+                    self.assertFalse(report["observations"])
+                    self.assertEqual(report["summary"]["assets"], 0)
+                    self.assertIn("outside_scope", {d["code"] for d in report["warnings"]})
+
+    def test_pivot_destination_must_be_a_distinct_literal_host(self):
+        for value in ["relay.example.", "host:80", "192.0.2.0/24", "https://example.test", "fe80::1%1", ""]:
+            with self.subTest(value=value):
+                items, warnings = parse(HEADER + f"Relay.Example,pivot,{value},log,,\n")
+                self.assertFalse(items)
+                self.assertEqual(len(warnings), 1)
+        items, warnings = parse(HEADER + "relay.example,pivot,dest.example,log,,\n")
+        self.assertFalse(warnings)
+        self.assertEqual(items[0]["data"]["via"], "")
+        items, warnings = parse("host,kind,value,source,via\nrelay.example,user,test,log,Chisel\n")
+        self.assertFalse(items)
+        self.assertEqual(len(warnings), 1)
+
+    def test_recorded_foothold_and_tool_keep_host_time_and_source(self):
+        body = (HEADER + "Desk.Example.,foothold,User shell,transcript line 3,,2026-03-03T07:03Z\n"
+                "Desk.Example.,tool,Chisel,process log line 2,,\n"
+                "Desk.Example.,tool,Unsupported claim,,,\n")
+        notes, warnings = parse(body)
+        self.assertEqual([(n["asset"], n["data"]["category"], n["data"]["source"], n["data"]["observed_at"])
+                          for n in notes], [("desk.example", "foothold", "transcript line 3", "2026-03-03T07:03Z"),
+                                            ("desk.example", "tool", "process log line 2", "")])
+        self.assertTrue(all(n["confidence"] == "analyst-reported" for n in notes))
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("source is required", warnings[0]["message"])
+
     def test_scoped_archive_keeps_source_lines_and_redacted_notes(self):
         body = ('source,VALUE,detail,host,KIND\r\n'
                 '"case, p. 6",Reader,"First line\r\nsecond line token=private-key",Desk.Example.,User\r\n'

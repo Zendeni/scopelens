@@ -32,6 +32,7 @@ _HEADERS = frozenset({
 _URL = re.compile(r"https?://[^\s<>\"']+", re.I)
 _PORT = re.compile(r"^\s*(\d{1,5})/(tcp|udp)\s+([\w|?-]+)\s+(\S+)(?:\s+(.*))?$")
 _SCAN_HOST = re.compile(r"^Nmap scan report for (.+?)\s*$")
+_HOST_TIMEOUT = re.compile(r"^Skipping host .+? due to host timeout$")
 _HTTP_STATUS = re.compile(r"^HTTP/(?:\d(?:\.\d)?|2|3)\s+(\d{3})(?:\s|$)", re.I)
 MAX_OBSERVATIONS = 10_000
 MAX_OBSERVATIONS_PER_DOCUMENT = 5_000
@@ -237,8 +238,12 @@ def _nmap_xml(doc: Document, out: list, warnings: list) -> None:
     except (expat.ExpatError, ValueError, LookupError):
         _warning(warnings, doc, "malformed-xml", "Could not parse XML source locations.")
         return
+    timed_out = 0
     for hi, host in enumerate(root.findall("host"), 1):
         source = locations[hi - 1]
+        if host.get("timedout", "").lower() == "true":
+            timed_out += 1
+            continue
         addresses = [_ip(a.get("addr", "")) for a in host.findall("address")
                      if a.get("addrtype") in {"ipv4", "ipv6"}]
         ip = next((a for a in addresses if a), "")
@@ -276,16 +281,40 @@ def _nmap_xml(doc: Document, out: list, warnings: list) -> None:
             out.append(observation("service", asset, data, doc,
                                    source["ports"][pi - 1],
                                    f"/nmaprun/host[{hi}]/ports/port[{pi}]"))
+    if timed_out:
+        _warning(warnings, doc, "nmap-host-timeout",
+                 f"Skipped {timed_out} Nmap hosts marked timed out; their assumed status was not treated as host evidence.")
 
 
 def _nmap_text(doc: Document, out: list, warnings: list) -> None:
     current = ""
+    has_reason = False
+    has_version = False
+    # A timeout line follows the assumed-up header. Identify affected blocks
+    # before emitting records so even a large host obeys the observation budget.
+    timed_out = set()
+    block = 0
+    for index, raw in enumerate(doc.lines, 1):
+        raw = clean(raw)
+        if _SCAN_HOST.match(raw):
+            block = index
+        elif block and _HOST_TIMEOUT.match(raw):
+            timed_out.add(block)
+
+    if timed_out:
+        _warning(warnings, doc, "nmap-host-timeout",
+                 f"Skipped {len(timed_out)} Nmap hosts marked timed out; their assumed status was not treated as host evidence.")
+    block = 0
     for index, raw in enumerate(doc.lines, 1):
         raw = clean(raw)
         match = _SCAN_HOST.match(raw)
         if match:
+            block = index
             # Reset before parsing: an invalid next host cannot inherit the last.
             current = ""
+            has_reason = has_version = False
+            if block in timed_out:
+                continue
             label = match.group(1)
             named = re.fullmatch(r"(.+?)\s+\(([^()]+)\)", label)
             ip = _ip(named.group(2) if named else label)
@@ -296,6 +325,13 @@ def _nmap_text(doc: Document, out: list, warnings: list) -> None:
                                        doc, index, "Nmap scan report"))
             else:
                 _warning(warnings, doc, "unattributed-nmap-host", f"Invalid host at line {index}; following ports will not be attributed.")
+            continue
+        if block in timed_out:
+            continue
+        if raw.lstrip().startswith("PORT "):
+            columns = raw.split()
+            has_reason = "REASON" in columns
+            has_version = "VERSION" in columns
             continue
         match = _PORT.match(raw)
         if not match:
@@ -308,6 +344,9 @@ def _nmap_text(doc: Document, out: list, warnings: list) -> None:
             _warning(warnings, doc, "invalid-nmap-port", f"Skipped invalid port at line {index}.")
             continue
         banner = banner or ""
+        if has_reason:
+            # With --reason, the reason and optional address/TTL precede VERSION.
+            banner = re.sub(r"^\S+(?:\s+from\s+\S+)?(?:\s+ttl\s+\d+)?(?:\s+|$)", "", banner) if has_version else ""
         version_match = re.match(r"^(.*?)\s+(\d[\w.+:~_-]*)(?:\s|$)", banner)
         product = version_match.group(1) if version_match else banner
         version = version_match.group(2) if version_match else ""
@@ -315,6 +354,68 @@ def _nmap_text(doc: Document, out: list, warnings: list) -> None:
                 "service": redact(service), "tunnel": "ssl" if service.startswith("ssl/") else "",
                 "product": redact(product), "version": redact(version)}
         out.append(observation("service", current, data, doc, index, "Nmap port row"))
+
+
+
+def _grepable_hosts(doc: Document):
+    run = 0
+    for line, raw in enumerate(doc.lines, 1):
+        if raw.startswith("# Nmap ") and " scan initiated " in raw:
+            run += 1
+        if not raw.startswith("Host: "):
+            continue
+        host_field, *fields = raw.split("\t")
+        match = re.fullmatch(r"Host: (\S+) \(([^()]*)\)", host_field)
+        if not match:
+            continue
+        ip = _ip(match[1])
+        if ip:
+            yield run, line, ip, _hostname(match[2]), fields
+
+
+def _nmap_grepable(doc: Document, out: list, warnings: list) -> None:
+    # Nmap can write an initial Up row, followed much later by Timeout.
+    # Appended scan runs can independently observe the same host successfully.
+    timed_out = {(run, ip) for run, _, ip, _, fields in _grepable_hosts(doc)
+                 if "Status: Timeout" in fields}
+    if timed_out:
+        _warning(warnings, doc, "nmap-host-timeout",
+                 f"Skipped {len(timed_out)} timed-out host records in grepable Nmap output.")
+
+    for run, line, ip, host, fields in _grepable_hosts(doc):
+        if (run, ip) in timed_out:
+            continue
+        status = next((field[8:] for field in fields if field.startswith("Status: ")), "")
+        ports = next((field[6:].strip() for field in fields if field.startswith("Ports:")), None)
+        if (status and status != "Up") or (not status and ports is None):
+            continue
+        # The line can include owner, RPC, OS and other unrelated fields.
+        # Cite its location without copying them into each observation.
+        target = {"name": host or ip, "ip": ip, "host": host}
+        out.append(observation("target", ip, target, doc, line,
+                               "Nmap grepable host", include_excerpt=False))
+        if not ports:
+            continue
+        for index, entry in enumerate(re.split(r"(?<=/),\s*", ports), 1):
+            parts = entry.removesuffix("/").split("/", 7)
+            if len(parts) != 7:
+                _warning(warnings, doc, "invalid-nmap-port", f"Malformed grepable port {index} at line {line}.")
+                continue
+            number, state, protocol, _, service, _, banner = parts
+            if (not re.fullmatch(r"[0-9]{1,5}", number) or not 1 <= int(number) <= 65535
+                    or protocol not in {"tcp", "udp"} or state not in
+                    {"open", "closed", "filtered", "unfiltered", "open|filtered", "closed|filtered"}):
+                _warning(warnings, doc, "invalid-nmap-port", f"Invalid grepable port {index} at line {line}.")
+                continue
+            # Nmap replaces literal slashes inside these fields with pipes.
+            service, banner = clean(service).replace("|", "/"), clean(banner).replace("|", "/")
+            match = re.match(r"^(.*?)\s+(\d[\w.+:~_-]*)(?:\s|$)", banner)
+            data = {"port": int(number), "protocol": protocol, "state": state,
+                    "service": redact(service), "tunnel": "ssl" if service.startswith("ssl/") else "",
+                    "product": redact(match[1] if match else banner),
+                    "version": redact(match[2] if match else "")}
+            out.append(observation("service", ip, data, doc, line,
+                                   f"Nmap grepable port {index}", include_excerpt=False))
 
 
 def _httpx_row(doc: Document, row: object, out: list, warnings: list, line: int) -> None:
@@ -472,9 +573,6 @@ def _header_url(doc: Document, known_urls: set[str]) -> str:
 
 def _raw_headers(doc: Document, out: list, warnings: list, known_urls: set[str]) -> None:
     url = _header_url(doc, known_urls)
-    if not url:
-        _warning(warnings, doc, "unattributed-headers", "Headers have no unambiguous response URL; add a 'URL: https://host/path' line to a single-response capture.")
-        return
     blocks: list[tuple[int, int, dict]] = []
     current: dict | None = None
     status, start = None, 1
@@ -500,6 +598,13 @@ def _raw_headers(doc: Document, out: list, warnings: list, known_urls: set[str])
         _warning(warnings, doc, "ambiguous-headers", "Capture does not contain exactly one attributable final response; split redirect chains into individual captures.")
         return
     line, status, headers = substantive[0]
+    if not url:
+        names = ", ".join(sorted(_HEADERS.intersection(headers)))
+        detail = f" Recorded header names: {names}." if names else ""
+        _warning(warnings, doc, "unattributed-headers",
+                 f"HTTP {status} at line {line}.{detail} No unambiguous response URL. "
+                 "Add a URL: line to attribute this capture.")
+        return
     out.append(_web(doc, url, line=line, locator="HTTP response headers", status=status,
                     headers=headers, complete=True))
 
@@ -577,6 +682,8 @@ def _parse_document(doc: Document, out: list, warnings: list, header_docs: list)
             parse_events(doc, out, warnings)
         else:
             _nmap_xml(doc, out, warnings)
+    elif name.endswith(".gnmap"):
+        _nmap_grepable(doc, out, warnings)
     elif any(_SCAN_HOST.match(line) for line in doc.lines) or "nmap" in name:
         _nmap_text(doc, out, warnings)
     elif any(_HTTP_STATUS.match(line.strip()) for line in doc.lines):

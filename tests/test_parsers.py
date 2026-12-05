@@ -55,6 +55,49 @@ class ParserTests(unittest.TestCase):
                 self.assertEqual(service["id"], other_service["id"])
                 self.assertEqual(bool(diagnostics), bool(value))
 
+    def test_nmap_grepable_inventory_cites_port_ordinal_and_file_line(self):
+        raw = ("# Nmap scan\n"
+               "Host: 2001:db8::1 (web.example.test)\tStatus: Up\n"
+               "Host: 2001:db8::1 (web.example.test)\tPorts: "
+               "443/open/tcp/private-owner/ssl|http//Example Server 2.4/, "
+               "443/open|filtered/udp//https///\tIgnored State: closed (999)\n")
+        observations, warnings = self.parse("scans/inventory.gnmap", raw)
+        self.assertEqual(warnings, [])
+        hosts = [o for o in observations if o["kind"] == "target"]
+        self.assertEqual(hosts[0]["data"], {"ip": "2001:db8::1", "name": "web.example.test", "host": "web.example.test"})
+        services = [o for o in observations if o["kind"] == "service"]
+        self.assertEqual([(o["data"]["port"], o["data"]["protocol"], o["data"]["state"])
+                          for o in services], [(443, "tcp", "open"), (443, "udp", "open|filtered")])
+        self.assertEqual(services[0]["data"]["product"], "Example Server")
+        self.assertEqual(services[0]["data"]["version"], "2.4")
+        self.assertEqual(services[0]["data"]["tunnel"], "ssl")
+        self.assertEqual([(o["evidence"][0]["line"], o["evidence"][0]["locator"])
+                          for o in services], [(3, "Nmap grepable port 1"), (3, "Nmap grepable port 2")])
+        self.assertEqual(services[0]["evidence"][0]["sha256"], hashlib.sha256(raw.encode()).hexdigest())
+        self.assertNotIn("private-owner", json.dumps(observations))
+
+    def test_nmap_grepable_timeouts_apply_only_to_the_same_host_and_scan(self):
+        raw = ("# Nmap 7 scan initiated May 1\n"
+               "Host: 192.0.2.1 ()\tStatus: Up\n"
+               "Host: 192.0.2.1 ()\tPorts: 53/open/udp//domain///\n"
+               "Host: 192.0.2.2 ()\tStatus: Up\n"
+               "Host: 192.0.2.1 ()\tStatus: Timeout\n"
+               "Host: 192.0.2.3 ()\tStatus: Down\n"
+               "# Nmap 7 scan initiated May 2\n"
+               "Host: 192.0.2.1 ()\tPorts: 80/open/tcp//http///\n")
+        observations, warnings = self.parse("inventory.gnmap", raw)
+        self.assertEqual([o["evidence"][0]["line"] for o in observations], [4, 8, 8])
+        self.assertEqual([w["code"] for w in warnings], ["nmap-host-timeout"])
+
+    def test_nmap_grepable_invalid_port_keeps_valid_neighbor(self):
+        raw = ("Host: 192.0.2.1 ()\tPorts: 65536/open/tcp//http///, "
+               "broken/, 53/open/udp//domain///\n"
+               "Host: invalid ()\tPorts: 443/open/tcp//https///\n")
+        observations, warnings = self.parse("inventory.gnmap", raw)
+        self.assertEqual([(o["asset"], o["data"]["port"]) for o in observations
+                          if o["kind"] == "service"], [("192.0.2.1", 53)])
+        self.assertEqual([w["code"] for w in warnings], ["invalid-nmap-port"] * 2)
+
     def test_httpx_cited_timestamp_survives_with_original_fraction_and_zone(self):
         stamp = "2024-02-29T04:05:06.123456789-02:30"
         def capture(fields):
@@ -108,6 +151,42 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(warnings, [])
         services = [o["data"] for o in observations if o["kind"] == "service"]
         self.assertEqual([(s["service"], s["tunnel"]) for s in services], [("ftp", "ssl"), ("ssl/ftp", "ssl"), ("ftp", "")])
+
+    def test_nmap_reason_column_is_not_a_software_fingerprint(self):
+        observations, _ = self.parse("scan.nmap", """Nmap scan report for 192.0.2.10
+PORT    STATE SERVICE  REASON         VERSION
+443/tcp open  ssl/http syn-ack ttl 63 nginx
+22/tcp  open  ssh      syn-ack ttl 63 OpenSSH 9.6p1
+25/tcp  closed smtp    reset ttl 63
+Nmap scan report for 192.0.2.11
+PORT    STATE SERVICE REASON
+80/tcp  filtered http no-response
+""")
+        fingerprints = [(o["data"]["product"], o["data"]["version"]) for o in observations if o["kind"] == "service"]
+        self.assertEqual(fingerprints, [("nginx", ""), ("OpenSSH", "9.6p1"), ("", ""), ("", "")])
+
+    def test_timed_out_nmap_hosts_are_diagnostics_not_assets(self):
+        text = """# Nmap scan initiated as: nmap -Pn 192.0.2.0/24
+Nmap scan report for 192.0.2.30
+Host is up (0.00s latency).
+Skipping host 192.0.2.30 due to host timeout
+Nmap scan report for 192.0.2.31
+Host is up (0.015s latency).
+PORT   STATE SERVICE
+80/tcp open  http
+"""
+        observations, warnings = self.parse("scan.nmap", text)
+        self.assertEqual({item["asset"] for item in observations}, {"192.0.2.31"})
+        self.assertEqual([item["kind"] for item in observations], ["target", "service"])
+        self.assertEqual([(item["code"], item["message"]) for item in warnings], [
+            ("nmap-host-timeout", "Skipped 1 Nmap hosts marked timed out; their assumed status was not treated as host evidence.")])
+
+        xml = """<nmaprun><host timedout="true"><status state="up" reason="user-set"/>
+<address addr="192.0.2.30" addrtype="ipv4"/></host>
+<host><status state="up" reason="syn-ack"/><address addr="192.0.2.31" addrtype="ipv4"/></host></nmaprun>"""
+        observations, warnings = self.parse("scan.xml", xml)
+        self.assertEqual([item["asset"] for item in observations], ["192.0.2.31"])
+        self.assertEqual(warnings[0]["code"], "nmap-host-timeout")
 
     def test_text_host_isolation_and_versions(self):
         observations, warnings = self.parse("tcp-services.txt", '''22/tcp open ssh
